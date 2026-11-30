@@ -13,30 +13,40 @@ const MAX_PERSONAS = 150;
 const MAX_COLUMNAS = 15;
 
 const PROMPT_HORAS = `Sos un asistente administrativo de una empresa de montajes industriales de Argentina.
-La imagen o PDF adjunto es una tabla de horas de personal rendida por quincena.
-Suele tener una primera columna "Nombre", una columna por frente u obra (Casa Central, Bunge Tancacha, Frías, Pico, Villegas, etc.)
-y una última columna de total ("Total computable").
+La imagen o PDF adjunto es una planilla de horas de personal. Puede ser:
+- QUINCENAL: título con un rango de fechas (ej. "PERIODO 24-OCT AL 7-NOV").
+- MENSUAL: título con un mes (ej. "RECUENTO DE HORAS MENSUALES MES: OCTUBRE").
+
+La planilla suele tener una columna "Apellido y Nombre" o "Nombre", varias columnas por frente u obra
+(Casa Central, Bunge argentina, Gral Villegas, Frías, Pico, etc.), a veces una columna "Días Trabajados"
+y una última columna de total ("Total computable", "Totales x persona").
 
 Extraé la tabla completa.
 
 Devolvé EXCLUSIVAMENTE un objeto JSON válido, sin texto adicional ni bloques de código, con esta forma:
 {
-  "periodo": "texto del período tal como figura en el título, o null",
-  "columnas": ["nombre de cada columna de horas, en orden, SIN la columna de total"],
+  "tipo": "quincenal" | "mensual",
+  "periodo": "texto del período o del mes tal como figura en el título, o null",
+  "columnas": [
+    { "nombre": "Casa Central", "tipo": "horas" },
+    { "nombre": "Días Trabajados", "tipo": "dias" }
+  ],
   "personas": [
-    { "nombre": "Apellido Nombre", "horas": ["11:50", "0:00", "109:47"] }
+    { "nombre": "Atencio Rodrigo Misael", "valores": ["149:23", "44:05", "0:00", 20] }
   ]
 }
 
 Reglas:
-- "columnas" son solo las columnas de horas por frente/obra. NO incluyas la columna "Nombre" ni la de total.
-- "horas" debe tener exactamente la misma cantidad de elementos que "columnas", en el mismo orden.
-- Las horas están en formato H:MM o HH:MM (11:50 = 11 horas 50 minutos). Copialas tal cual figuran.
-- NO incluyas la fila "TOTAL" general ni filas de subtotales.
+- "tipo" es "mensual" si el título dice MES, MENSUAL o RECUENTO MENSUAL; si no, "quincenal".
+- "columnas" son solo las columnas de datos: NO incluyas la de nombre ni la de total.
+- En "columnas", usá "tipo": "dias" para columnas de días trabajados y "horas" para todas las demás.
+- "valores" debe tener exactamente la misma cantidad de elementos que "columnas", en el mismo orden.
+- Las horas van en formato H:MM o HH:MM (149:23 = 149 horas 23 minutos). Los días van como número entero.
+- NO incluyas la fila "TOTALES" / "TOTAL" general ni subtotales.
 - Ignorá encabezados repetidos, logos, notas, fechas sueltas y firmas.
-- Si una celda está vacía, usá "0:00".
+- Si una celda está vacía, usá "0:00" para horas y 0 para días.
 - No inventes datos: si un nombre no se puede leer, omití esa fila.
-- Si no podés leer la tabla, devolvé {"periodo": null, "columnas": [], "personas": []}.`;
+- Si no podés leer la tabla, devolvé {"tipo": null, "periodo": null, "columnas": [], "personas": []}.`;
 
 function texto(valor, max = 80) {
   if (typeof valor !== "string") return null;
@@ -62,25 +72,55 @@ function aMinutos(valor) {
   return 0;
 }
 
-function normalizar(datos) {
-  const columnas = (Array.isArray(datos?.columnas) ? datos.columnas : [])
-    .map((c) => texto(c, 60))
-    .filter(Boolean)
-    .filter((c) => !/^(total|nombre|apellido|persona|legajo)/i.test(c))
+function aDias(valor) {
+  if (typeof valor === "number" && Number.isFinite(valor)) return Math.max(0, Math.round(valor));
+  const n = Number(String(valor ?? "").replace(",", ".").replace(/[^\d.-]/g, ""));
+  return Number.isFinite(n) ? Math.max(0, Math.round(n)) : 0;
+}
+
+function esColumnaDias(nombre) {
+  return /d[ií]as?|jornales?/i.test(String(nombre || ""));
+}
+
+function normalizarColumnas(raw) {
+  return (Array.isArray(raw) ? raw : [])
+    .map((c) => {
+      if (typeof c === "string") {
+        return { nombre: texto(c, 60), tipo: esColumnaDias(c) ? "dias" : "horas" };
+      }
+      const nombre = texto(c?.nombre, 60);
+      const tipo = c?.tipo === "dias" || esColumnaDias(nombre) ? "dias" : "horas";
+      return { nombre, tipo };
+    })
+    .filter((c) => c.nombre)
+    .filter((c) => !/^(total|nombre|apellido|persona|legajo)/i.test(c.nombre))
     .slice(0, MAX_COLUMNAS);
+}
+
+function normalizar(datos) {
+  const columnas = normalizarColumnas(datos?.columnas);
 
   const personas = (Array.isArray(datos?.personas) ? datos.personas : [])
     .map((p) => {
       const nombre = texto(p?.nombre, 80);
       if (!nombre) return null;
-      const horas = Array.isArray(p?.horas) ? p.horas : [];
-      const minutos = columnas.map((_, i) => aMinutos(horas[i]));
-      return { nombre, minutos };
+      const valores = Array.isArray(p?.valores)
+        ? p.valores
+        : Array.isArray(p?.horas)
+        ? p.horas
+        : [];
+      const normalizados = columnas.map((c, i) =>
+        c.tipo === "dias" ? aDias(valores[i]) : aMinutos(valores[i])
+      );
+      return { nombre, valores: normalizados };
     })
     .filter(Boolean)
     .slice(0, MAX_PERSONAS);
 
+  const tipo = datos?.tipo === "mensual" ? "mensual" : "quincenal";
+
   return {
+    tipo,
     periodo: texto(datos?.periodo, 60),
     columnas,
     personas,

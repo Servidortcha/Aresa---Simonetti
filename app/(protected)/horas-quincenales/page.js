@@ -15,6 +15,8 @@ import {
   Sparkles,
   ImagePlus,
   Users,
+  FileSpreadsheet,
+  Download,
 } from "lucide-react";
 import { DocPrint, DocGrid, DocTabla, DocFila, DocNota, DocFirmas } from "../../../components/DocPrint";
 
@@ -32,6 +34,7 @@ const MESES = {
   jul: 7,
   ago: 8,
   sep: 9,
+  set: 9,
   oct: 10,
   nov: 11,
   dic: 12,
@@ -76,6 +79,25 @@ function formatFecha(fecha) {
   });
 }
 
+function nombreMes(iso) {
+  if (!iso) return "—";
+  const txt = new Date(iso + "T00:00:00").toLocaleDateString("es-AR", { month: "long", year: "numeric" });
+  return txt.charAt(0).toUpperCase() + txt.slice(1);
+}
+
+function mesDeFecha(iso) {
+  return (iso || todayISO()).slice(0, 7);
+}
+
+function rangoDeMes(mes) {
+  const [anio, m] = String(mes || mesDeFecha(todayISO())).split("-").map(Number);
+  const ultimo = new Date(anio, m, 0).getDate();
+  return {
+    desde: `${anio}-${String(m).padStart(2, "0")}-01`,
+    hasta: `${anio}-${String(m).padStart(2, "0")}-${String(ultimo).padStart(2, "0")}`,
+  };
+}
+
 function fmtMin(total) {
   const min = Math.max(0, Math.round(Number(total) || 0));
   const h = Math.floor(min / 60);
@@ -98,6 +120,12 @@ function aMinutos(valor) {
   if (dec) return Math.max(0, Math.round(Number(dec[1]) * 60));
 
   return 0;
+}
+
+function aDias(valor) {
+  if (typeof valor === "number" && Number.isFinite(valor)) return Math.max(0, Math.round(valor));
+  const n = Number(String(valor ?? "").replace(",", ".").replace(/[^\d.-]/g, ""));
+  return Number.isFinite(n) ? Math.max(0, Math.round(n)) : 0;
 }
 
 function normalizarTexto(s) {
@@ -129,6 +157,18 @@ function parsearPeriodo(label) {
   return { desde, hasta };
 }
 
+// "RECUENTO ... MES: OCTUBRE" -> "2026-10"
+function parsearMes(label) {
+  const n = normalizarTexto(label);
+  if (!n) return null;
+  const m = n.match(/\b(ene|feb|mar|abr|may|jun|jul|ago|sep|set|oct|nov|dic)[a-z]*\b/);
+  if (!m) return null;
+  const mes = MESES[m[1]];
+  if (!mes) return null;
+  const anio = (n.match(/\b(20\d{2})\b/) || [])[1];
+  return `${anio ? Number(anio) : new Date().getFullYear()}-${String(mes).padStart(2, "0")}`;
+}
+
 function nombreSeguro(nombre) {
   return String(nombre || "archivo")
     .normalize("NFD")
@@ -137,12 +177,46 @@ function nombreSeguro(nombre) {
     .slice(-80);
 }
 
+function normalizarColumnas(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((c) => {
+      if (typeof c === "string") {
+        return { nombre: c, tipo: /d[ií]as?|jornales?/i.test(c) ? "dias" : "horas" };
+      }
+      const nombre = String(c?.nombre || "");
+      const tipo = c?.tipo === "dias" || /d[ií]as?|jornales?/i.test(nombre) ? "dias" : "horas";
+      return { nombre, tipo };
+    })
+    .filter((c) => c.nombre);
+}
+
+function valoresDe(p) {
+  if (Array.isArray(p?.valores)) return p.valores;
+  if (Array.isArray(p?.minutos)) return p.minutos;
+  return [];
+}
+
+function totalHorasPersona(p, cols) {
+  const valores = valoresDe(p);
+  return (cols || []).reduce(
+    (acc, c, i) => (c.tipo === "dias" ? acc : acc + (Number(valores[i]) || 0)),
+    0
+  );
+}
+
+function totalColumnaStored(detalle, i) {
+  return (detalle || []).reduce((acc, p) => acc + (Number(valoresDe(p)[i]) || 0), 0);
+}
+
 export default function HorasQuincenalesPage() {
   const { rol, session } = useAuth();
   const router = useRouter();
   const esGestion = rol === "admin" || rol === "subadmin";
   const esSupervision = rol === "supervision";
   const soloLectura = esSupervision;
+
+  const [tab, setTab] = useState("quincenal");
 
   const [frentes, setFrentes] = useState([]);
   const [personasPorFrente, setPersonasPorFrente] = useState({});
@@ -154,6 +228,8 @@ export default function HorasQuincenalesPage() {
 
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState(null);
+  const [tipo, setTipo] = useState("quincenal");
+  const [mes, setMes] = useState(mesDeFecha(todayISO()));
   const [desde, setDesde] = useState(restarDias(todayISO(), 13));
   const [hasta, setHasta] = useState(todayISO());
   const [fechaEntrega, setFechaEntrega] = useState(todayISO());
@@ -163,6 +239,8 @@ export default function HorasQuincenalesPage() {
   const [archivo, setArchivo] = useState(null);
   const [archivoNuevo, setArchivoNuevo] = useState(null);
   const [previewUrl, setPreviewUrl] = useState(null);
+  const [excel, setExcel] = useState(null);
+  const [excelNuevo, setExcelNuevo] = useState(null);
   const [enviando, setEnviando] = useState(false);
   const [progreso, setProgreso] = useState("");
 
@@ -175,6 +253,7 @@ export default function HorasQuincenalesPage() {
   const [imprimirCarga, setImprimirCarga] = useState(null);
 
   const archivoInputRef = useRef(null);
+  const excelInputRef = useRef(null);
   const previewRef = useRef(null);
 
   useEffect(() => {
@@ -238,9 +317,7 @@ export default function HorasQuincenalesPage() {
       setError((eFrentes || eCargas).message);
     } else {
       const lista = cargasData || [];
-      // Si la tabla existe pero todavía no tiene las columnas nuevas,
-      // avisamos que falta la migración 0043.
-      setMigracionFaltante(lista.length > 0 && !("columnas" in lista[0]));
+      setMigracionFaltante(lista.length > 0 && !("tipo" in lista[0]));
       setCargas(lista);
       setError(null);
     }
@@ -258,8 +335,22 @@ export default function HorasQuincenalesPage() {
     return Array.from(set).sort((a, b) => a.localeCompare(b, "es"));
   }, [personasPorFrente]);
 
+  const cargasTab = useMemo(
+    () => cargas.filter((c) => (c.tipo || "quincenal") === tab),
+    [cargas, tab]
+  );
+
   const totalGeneral = useMemo(
-    () => filas.reduce((acc, f) => acc + totalFila(f, columnas), 0),
+    () =>
+      filas.reduce(
+        (acc, f) =>
+          acc +
+          columnas.reduce(
+            (a, c) => (c.tipo === "dias" ? a : a + aMinutos(f.valores?.[c.key])),
+            0
+          ),
+        0
+      ),
     [filas, columnas]
   );
 
@@ -271,66 +362,87 @@ export default function HorasQuincenalesPage() {
     setPreviewUrl(null);
     setArchivoNuevo(null);
     setArchivo(null);
+    setExcelNuevo(null);
+    setExcel(null);
     setIaMensaje("");
     setIaError(false);
   }
 
+  function columnasIniciales() {
+    return frentes.length
+      ? frentes.map((f) => ({ key: nuevaKey(), nombre: f.nombre, tipo: "horas" }))
+      : [{ key: nuevaKey(), nombre: "", tipo: "horas" }];
+  }
+
   function abrirNuevo() {
     if (migracionFaltante) {
-      setError("Primero aplicá la migración 0043_horas_quincenales_columnas.sql en Supabase.");
+      setError("Primero aplicá la migración 0044_horas_mensuales.sql en Supabase.");
       return;
     }
-    const cols = frentes.length
-      ? frentes.map((f) => ({ key: nuevaKey(), nombre: f.nombre }))
-      : [{ key: nuevaKey(), nombre: "" }];
-
     setEditing(null);
+    setTipo(tab);
+    setMes(mesDeFecha(todayISO()));
     setDesde(restarDias(todayISO(), 13));
     setHasta(todayISO());
     setFechaEntrega(todayISO());
     setObservaciones("");
-    setColumnas(cols);
+    setColumnas(columnasIniciales());
     setFilas([]);
     limpiarArchivo();
     setShowForm(true);
   }
 
   function abrirEditar(carga) {
-    const cols = (Array.isArray(carga.columnas) ? carga.columnas : []).map((nombre) => ({
+    const cols = normalizarColumnas(carga.columnas).map((c) => ({
       key: nuevaKey(),
-      nombre: String(nombre || ""),
+      nombre: c.nombre,
+      tipo: c.tipo,
     }));
 
     const detalle = Array.isArray(carga.detalle) ? carga.detalle : [];
     const filasCarga = detalle.map((p) => {
       const valores = {};
+      const vals = valoresDe(p);
       cols.forEach((c, i) => {
-        const minutos = Array.isArray(p.minutos)
-          ? p.minutos[i] || 0
-          : Math.round((Number(p.horas) || 0) * 60);
-        valores[c.key] = fmtMin(minutos);
+        const n = Number(vals[i]) || 0;
+        valores[c.key] = c.tipo === "dias" ? String(n) : fmtMin(n);
       });
       return { nombre: p.nombre || "", valores };
     });
 
     setEditing(carga);
+    setTipo(carga.tipo === "mensual" ? "mensual" : "quincenal");
+    setMes(mesDeFecha(carga.desde));
     setDesde(carga.desde || restarDias(todayISO(), 13));
     setHasta(carga.hasta || todayISO());
     setFechaEntrega(carga.fecha_entrega || todayISO());
     setObservaciones(carga.observaciones || "");
-    setColumnas(cols.length ? cols : [{ key: nuevaKey(), nombre: "" }]);
+    setColumnas(cols.length ? cols : columnasIniciales());
     setFilas(filasCarga);
     limpiarArchivo();
     if (carga.archivo?.url) {
       setArchivo(carga.archivo);
       setPreviewUrl(carga.archivo.url);
     }
+    if (carga.excel?.url) setExcel(carga.excel);
     setShowForm(true);
   }
 
   function cerrarFormulario() {
     limpiarArchivo();
     setShowForm(false);
+  }
+
+  function cambiarTipo(nuevo) {
+    if (nuevo === tipo) return;
+    if (nuevo === "mensual") {
+      setMes(mesDeFecha(desde));
+    } else {
+      const r = rangoDeMes(mes);
+      setDesde(r.desde);
+      setHasta(r.hasta);
+    }
+    setTipo(nuevo);
   }
 
   function actualizarFila(idx, nombre) {
@@ -343,13 +455,14 @@ export default function HorasQuincenalesPage() {
     );
   }
 
-  function normalizarCelda(idx, key) {
+  function normalizarCelda(idx, col) {
     setFilas((prev) =>
-      prev.map((f, i) =>
-        i === idx
-          ? { ...f, valores: { ...f.valores, [key]: fmtMin(aMinutos(f.valores?.[key])) } }
-          : f
-      )
+      prev.map((f, i) => {
+        if (i !== idx) return f;
+        const raw = f.valores?.[col.key];
+        const formateado = col.tipo === "dias" ? String(aDias(raw)) : fmtMin(aMinutos(raw));
+        return { ...f, valores: { ...f.valores, [col.key]: formateado } };
+      })
     );
   }
 
@@ -375,8 +488,32 @@ export default function HorasQuincenalesPage() {
     setColumnas((prev) => prev.map((c) => (c.key === key ? { ...c, nombre } : c)));
   }
 
+  function cambiarTipoColumna(key, nuevoTipo) {
+    setColumnas((prev) =>
+      prev.map((c) => {
+        if (c.key !== key) return c;
+        if (c.tipo === nuevoTipo) return c;
+        // Al cambiar el tipo, reformateamos los valores cargados.
+        setFilas((filasPrev) =>
+          filasPrev.map((f) => {
+            const raw = f.valores?.[key];
+            const numero = c.tipo === "dias" ? aDias(raw) : aMinutos(raw);
+            return {
+              ...f,
+              valores: {
+                ...f.valores,
+                [key]: nuevoTipo === "dias" ? String(Math.round(numero / 60)) : fmtMin(numero),
+              },
+            };
+          })
+        );
+        return { ...c, tipo: nuevoTipo };
+      })
+    );
+  }
+
   function agregarColumna() {
-    setColumnas((prev) => [...prev, { key: nuevaKey(), nombre: "" }]);
+    setColumnas((prev) => [...prev, { key: nuevaKey(), nombre: "", tipo: "horas" }]);
   }
 
   function quitarColumna(key) {
@@ -404,10 +541,10 @@ export default function HorasQuincenalesPage() {
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "No se pudo leer la planilla.");
 
-      const cols = json?.datos?.columnas || [];
+      const colsRaw = json?.datos?.columnas || [];
       const personas = json?.datos?.personas || [];
 
-      if (!cols.length || !personas.length) {
+      if (!colsRaw.length || !personas.length) {
         setIaError(true);
         setIaMensaje(
           "No se detectaron personas ni columnas en la imagen. Probá con una foto más nítida o cargá las horas a mano."
@@ -415,28 +552,45 @@ export default function HorasQuincenalesPage() {
         return;
       }
 
-      const nuevasCols = cols.map((nombre) => ({ key: nuevaKey(), nombre: String(nombre) }));
+      const nuevasCols = colsRaw.map((c) => ({
+        key: nuevaKey(),
+        nombre: String(c.nombre || ""),
+        tipo: c.tipo === "dias" ? "dias" : "horas",
+      }));
+
       setColumnas(nuevasCols);
       setFilas(
         personas.map((p) => {
           const valores = {};
           nuevasCols.forEach((c, i) => {
-            valores[c.key] = fmtMin(Array.isArray(p.minutos) ? p.minutos[i] || 0 : 0);
+            const n = Number(p.valores?.[i]) || 0;
+            valores[c.key] = c.tipo === "dias" ? String(n) : fmtMin(n);
           });
           return { nombre: p.nombre || "", valores };
         })
       );
 
-      const periodo = parsearPeriodo(json?.datos?.periodo);
-      if (periodo) {
-        setDesde(periodo.desde);
-        setHasta(periodo.hasta);
+      const tipoDetectado = json?.datos?.tipo === "mensual" ? "mensual" : "quincenal";
+      setTipo(tipoDetectado);
+
+      let detallePeriodo = "";
+      if (tipoDetectado === "mensual") {
+        const m = parsearMes(json?.datos?.periodo);
+        if (m) {
+          setMes(m);
+          detallePeriodo = ` de ${nombreMes(`${m}-01`)}`;
+        }
+      } else {
+        const r = parsearPeriodo(json?.datos?.periodo);
+        if (r) {
+          setDesde(r.desde);
+          setHasta(r.hasta);
+          detallePeriodo = ` del ${formatFecha(r.desde)} al ${formatFecha(r.hasta)}`;
+        }
       }
 
       setIaMensaje(
-        `Se detectaron ${personas.length} persona(s) y ${cols.length} columna(s)${
-          periodo ? ` del período ${formatFecha(periodo.desde)} al ${formatFecha(periodo.hasta)}` : ""
-        }. Revisá los datos antes de guardar.`
+        `Se detectaron ${personas.length} persona(s) y ${nuevasCols.length} columna(s)${detallePeriodo}. Revisá los datos antes de guardar.`
       );
     } catch (err) {
       setIaError(true);
@@ -474,21 +628,34 @@ export default function HorasQuincenalesPage() {
     if (iaDisponible !== false) leerHoras(file);
   }
 
+  function onExcel(e) {
+    const file = e.target.files?.[0] || null;
+    e.target.value = "";
+    if (!file) return;
+    if (file.size > 15 * 1024 * 1024) {
+      setError("El Excel supera los 15 MB.");
+      return;
+    }
+    setExcelNuevo(file);
+  }
+
   async function guardar(e) {
     e.preventDefault();
     setError(null);
 
-    if (!desde || !hasta) {
-      setError("Completá el período de la quincena.");
+    const rango = tipo === "mensual" ? rangoDeMes(mes) : { desde, hasta };
+
+    if (!rango.desde || !rango.hasta) {
+      setError(tipo === "mensual" ? "Elegí el mes." : "Completá el período de la quincena.");
       return;
     }
-    if (hasta < desde) {
+    if (rango.hasta < rango.desde) {
       setError("La fecha final no puede ser anterior a la inicial.");
       return;
     }
 
     const colsLimpias = columnas
-      .map((c) => ({ key: c.key, nombre: String(c.nombre || "").trim() }))
+      .map((c) => ({ key: c.key, nombre: String(c.nombre || "").trim(), tipo: c.tipo }))
       .filter((c) => c.nombre);
 
     if (colsLimpias.length === 0) {
@@ -499,7 +666,9 @@ export default function HorasQuincenalesPage() {
     const filasLimpias = filas
       .map((f) => ({
         nombre: String(f.nombre || "").trim(),
-        minutos: colsLimpias.map((c) => aMinutos(f.valores?.[c.key])),
+        valores: colsLimpias.map((c) =>
+          c.tipo === "dias" ? aDias(f.valores?.[c.key]) : aMinutos(f.valores?.[c.key])
+        ),
       }))
       .filter((f) => f.nombre);
 
@@ -509,13 +678,15 @@ export default function HorasQuincenalesPage() {
     }
 
     const totalMin = filasLimpias.reduce(
-      (acc, f) => acc + f.minutos.reduce((a, b) => a + b, 0),
+      (acc, f) =>
+        acc + f.valores.reduce((a, v, i) => (colsLimpias[i].tipo === "dias" ? a : a + v), 0),
       0
     );
 
     setEnviando(true);
     try {
       let archivoFinal = archivo;
+      let excelFinal = excel;
 
       if (archivoNuevo) {
         setProgreso("Subiendo la imagen...");
@@ -534,18 +705,37 @@ export default function HorasQuincenalesPage() {
         };
       }
 
-      setProgreso("Guardando la quincena...");
+      if (excelNuevo) {
+        setProgreso("Subiendo el Excel...");
+        const path = `${session?.user?.id || "general"}/${Date.now()}-${nombreSeguro(
+          excelNuevo.name || "horas.xlsx"
+        )}`;
+        const { error: upErr } = await supabase.storage
+          .from("horas-quincenales")
+          .upload(path, excelNuevo, { cacheControl: "3600", upsert: false });
+        if (upErr) throw new Error("Error al subir el Excel: " + upErr.message);
+        const { data: pub } = supabase.storage.from("horas-quincenales").getPublicUrl(path);
+        excelFinal = {
+          name: excelNuevo.name || "horas.xlsx",
+          url: pub.publicUrl,
+          type: excelNuevo.type || "",
+        };
+      }
+
+      setProgreso("Guardando...");
 
       const payload = {
-        desde,
-        hasta,
+        tipo,
+        desde: rango.desde,
+        hasta: rango.hasta,
         fecha_entrega: fechaEntrega || null,
-        columnas: colsLimpias.map((c) => c.nombre),
+        columnas: colsLimpias.map((c) => ({ nombre: c.nombre, tipo: c.tipo })),
         detalle: filasLimpias,
         total_minutos: totalMin,
         total_horas: Math.round((totalMin / 60) * 100) / 100,
         observaciones: observaciones.trim() || null,
         archivo: archivoFinal || null,
+        excel: excelFinal || null,
         usuario_email: session?.user?.email || null,
         usuario_id: session?.user?.id || null,
       };
@@ -558,14 +748,14 @@ export default function HorasQuincenalesPage() {
 
       setShowForm(false);
       limpiarArchivo();
-      setConfirmacion(editing ? "Quincena actualizada" : "Quincena guardada");
+      setConfirmacion(editing ? "Planilla actualizada" : "Planilla guardada");
       setTimeout(() => setConfirmacion(null), 3000);
       cargar();
     } catch (err) {
       const mensaje = err.message || String(err);
-      if (/could not find the '(usuario_id|columnas|total_minutos)' column|column .* does not exist/i.test(mensaje)) {
+      if (/could not find the '(usuario_id|columnas|total_minutos|tipo|excel)' column|column .* does not exist/i.test(mensaje)) {
         setMigracionFaltante(true);
-        setError("Falta aplicar la migración 0043_horas_quincenales_columnas.sql en Supabase.");
+        setError("Falta aplicar la migración 0044_horas_mensuales.sql en Supabase.");
       } else {
         setError(mensaje);
       }
@@ -583,7 +773,7 @@ export default function HorasQuincenalesPage() {
       setError(err.message);
       return;
     }
-    setConfirmacion("Quincena eliminada");
+    setConfirmacion("Planilla eliminada");
     setTimeout(() => setConfirmacion(null), 3000);
     cargar();
   }
@@ -591,7 +781,10 @@ export default function HorasQuincenalesPage() {
   function imprimir(carga) {
     setImprimirCarga(carga);
     const tituloOriginal = document.title;
-    document.title = `Horas ${carga.desde} al ${carga.hasta}`;
+    document.title =
+      carga.tipo === "mensual"
+        ? `Horas ${nombreMes(carga.desde)}`
+        : `Horas ${carga.desde} al ${carga.hasta}`;
     function restaurar() {
       document.title = tituloOriginal;
       window.removeEventListener("afterprint", restaurar);
@@ -600,16 +793,74 @@ export default function HorasQuincenalesPage() {
     setTimeout(() => window.print(), 100);
   }
 
+  function exportarExcel(carga) {
+    const cols = normalizarColumnas(carga.columnas);
+    const detalle = Array.isArray(carga.detalle) ? carga.detalle : [];
+    const esc = (v) =>
+      String(v ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+
+    const encabezado = ["Nombre", ...cols.map((c) => c.nombre), "Total"].map((h) => `<th>${esc(h)}</th>`).join("");
+
+    const cuerpo = detalle
+      .map((p) => {
+        const vals = valoresDe(p);
+        const celdas = [
+          esc(p.nombre),
+          ...cols.map((c, i) =>
+            esc(c.tipo === "dias" ? Number(vals[i]) || 0 : fmtMin(vals[i]))
+          ),
+          esc(fmtMin(totalHorasPersona(p, cols))),
+        ];
+        return `<tr>${celdas.map((v) => `<td>${v}</td>`).join("")}</tr>`;
+      })
+      .join("");
+
+    const totales = [
+      "TOTAL",
+      ...cols.map((c, i) => {
+        const total = totalColumnaStored(detalle, i);
+        return c.tipo === "dias" ? String(total) : fmtMin(total);
+      }),
+      fmtMin(Number(carga.total_minutos) || 0),
+    ]
+      .map((v) => `<td><b>${esc(v)}</b></td>`)
+      .join("");
+
+    const titulo =
+      carga.tipo === "mensual"
+        ? `Recuento de horas mensuales - ${nombreMes(carga.desde)}`
+        : `Horas quincenales - ${formatFecha(carga.desde)} al ${formatFecha(carga.hasta)}`;
+
+    const html = `<html><head><meta charset="utf-8" /></head><body>
+      <h3>${esc(titulo)}</h3>
+      <table border="1"><thead><tr>${encabezado}</tr></thead>
+      <tbody>${cuerpo}<tr>${totales}</tr></tbody></table>
+    </body></html>`;
+
+    const blob = new Blob(["\ufeff" + html], { type: "application/vnd.ms-excel;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `horas-${carga.tipo === "mensual" ? nombreMes(carga.desde) : `${carga.desde}-${carga.hasta}`}.xls`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  const tituloBoton = tab === "mensual" ? "Nuevo mes" : "Nueva quincena";
+
   return (
     <>
-      <div className="flex items-center justify-between mb-6 gap-4 flex-wrap">
+      <div className="flex items-center justify-between mb-4 gap-4 flex-wrap">
         <div className="flex items-center gap-2">
           <Clock size={20} color="#F4791E" />
           <div>
-            <h1 className="font-display text-3xl font-semibold">Horas quincenales</h1>
-            <p className="text-sm text-[#6B6558] mt-0.5">
-              Rendición de horas por frente, con el total a pasarle al jefe
-            </p>
+            <h1 className="font-display text-3xl font-semibold">Horas</h1>
+            <p className="text-sm text-[#6B6558] mt-0.5">Rendición de horas por frente, quincenal y mensual</p>
           </div>
         </div>
         {!soloLectura && (
@@ -617,20 +868,39 @@ export default function HorasQuincenalesPage() {
             onClick={abrirNuevo}
             className="flex items-center gap-1.5 bg-ink text-paper px-4 py-2 rounded-sm text-sm font-medium hover:bg-[#333731] transition-colors"
           >
-            <Plus size={16} /> Nueva quincena
+            <Plus size={16} /> {tituloBoton}
           </button>
         )}
+      </div>
+
+      <div className="flex gap-1 mb-4 border-b border-line">
+        {[
+          ["quincenal", "Quincenales"],
+          ["mensual", "Mensuales"],
+        ].map(([valor, etiqueta]) => (
+          <button
+            key={valor}
+            onClick={() => setTab(valor)}
+            className={`px-4 py-2 text-sm font-medium -mb-px border-b-2 ${
+              tab === valor
+                ? "border-[#F4791E] text-ink"
+                : "border-transparent text-[#8A8578] hover:text-ink"
+            }`}
+          >
+            {etiqueta}
+          </button>
+        ))}
       </div>
 
       {migracionFaltante && (
         <div className="mb-4 border border-[#E0C9A0] bg-[#FBF3E2] rounded-sm px-4 py-3">
           <p className="text-sm font-medium text-[#8A4A16]">
-            Falta actualizar la tabla de horas quincenales en la base de datos.
+            Falta actualizar la tabla de horas en la base de datos.
           </p>
           <p className="text-xs text-[#6B6558] mt-1">
             Abrí Supabase → SQL Editor, pegá el contenido de{" "}
-            <code className="font-mono">supabase/migrations/0043_horas_quincenales_columnas.sql</code> y ejecutalo.
-            Después recargá esta página.
+            <code className="font-mono">supabase/migrations/0044_horas_mensuales.sql</code> y ejecutalo. Después
+            recargá esta página.
           </p>
         </div>
       )}
@@ -642,16 +912,19 @@ export default function HorasQuincenalesPage() {
         <p className="text-sm text-[#8A8578]">Cargando...</p>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {cargas.map((c) => {
-            const cols = Array.isArray(c.columnas) ? c.columnas : [];
+          {cargasTab.map((c) => {
+            const cols = normalizarColumnas(c.columnas);
             const detalle = Array.isArray(c.detalle) ? c.detalle : [];
             const totalMin = Number(c.total_minutos) || 0;
+            const esMensual = c.tipo === "mensual";
             return (
               <div key={c.id} className="bg-card border border-line rounded-sm p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <h3 className="font-display text-lg font-semibold">
-                      {formatFecha(c.desde)} al {formatFecha(c.hasta)}
+                      {esMensual
+                        ? nombreMes(c.desde)
+                        : `${formatFecha(c.desde)} al ${formatFecha(c.hasta)}`}
                     </h3>
                     <p className="text-xs text-[#6B6558]">{detalle.length} persona(s)</p>
                   </div>
@@ -667,15 +940,20 @@ export default function HorasQuincenalesPage() {
 
                 {cols.length > 0 && (
                   <div className="mt-3 flex flex-wrap gap-1.5">
-                    {cols.map((nombre, i) => (
-                      <span
-                        key={i}
-                        className="inline-flex items-center gap-1 bg-[#F2EEE3] border border-[#E4DFD3] rounded-sm px-2 py-0.5 text-[11px] text-[#4A463D]"
-                      >
-                        <span className="text-[#8A8578]">{nombre}</span>
-                        <span className="font-medium">{fmtMin(totalColumna(detalle, i))}</span>
-                      </span>
-                    ))}
+                    {cols.map((col, i) => {
+                      const total = totalColumnaStored(detalle, i);
+                      return (
+                        <span
+                          key={i}
+                          className="inline-flex items-center gap-1 bg-[#F2EEE3] border border-[#E4DFD3] rounded-sm px-2 py-0.5 text-[11px] text-[#4A463D]"
+                        >
+                          <span className="text-[#8A8578]">{col.nombre}</span>
+                          <span className="font-medium">
+                            {col.tipo === "dias" ? `${total} d` : fmtMin(total)}
+                          </span>
+                        </span>
+                      );
+                    })}
                   </div>
                 )}
 
@@ -689,6 +967,12 @@ export default function HorasQuincenalesPage() {
                 <div className="mt-3 pt-3 border-t border-[#EFEBE0] flex items-center gap-3 flex-wrap text-sm">
                   <button onClick={() => imprimir(c)} className="flex items-center gap-1 text-[#3B5166] hover:underline">
                     <Printer size={14} /> Imprimir
+                  </button>
+                  <button
+                    onClick={() => exportarExcel(c)}
+                    className="flex items-center gap-1 text-[#3B5166] hover:underline"
+                  >
+                    <Download size={14} /> Excel
                   </button>
                   {!soloLectura && (
                     <button
@@ -706,17 +990,22 @@ export default function HorasQuincenalesPage() {
                       <Trash2 size={14} /> Borrar
                     </button>
                   )}
-                  {c.archivo?.url && (
-                    <a
-                      href={c.archivo.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-[#8A8578] hover:underline ml-auto"
-                    >
-                      Ver planilla
-                    </a>
-                  )}
                 </div>
+
+                {(c.archivo?.url || c.excel?.url) && (
+                  <div className="mt-2 flex items-center gap-3 flex-wrap text-xs">
+                    {c.archivo?.url && (
+                      <a href={c.archivo.url} target="_blank" rel="noreferrer" className="text-[#8A8578] hover:underline">
+                        Ver planilla
+                      </a>
+                    )}
+                    {c.excel?.url && (
+                      <a href={c.excel.url} target="_blank" rel="noreferrer" className="text-[#8A8578] hover:underline">
+                        Excel original
+                      </a>
+                    )}
+                  </div>
+                )}
 
                 <div className="pt-2 text-xs text-[#8A8578]">
                   {c.usuario_email?.replace("@simonetti.local", "") || "—"}
@@ -727,8 +1016,10 @@ export default function HorasQuincenalesPage() {
         </div>
       )}
 
-      {!loading && cargas.length === 0 && !migracionFaltante && (
-        <p className="text-center text-sm text-[#8A8578] py-8">Aún no hay quincenas cargadas.</p>
+      {!loading && cargasTab.length === 0 && !migracionFaltante && (
+        <p className="text-center text-sm text-[#8A8578] py-8">
+          Aún no hay planillas {tab === "mensual" ? "mensuales" : "quincenales"} cargadas.
+        </p>
       )}
 
       {showForm && (
@@ -736,7 +1027,7 @@ export default function HorasQuincenalesPage() {
           <div className="bg-card w-full max-w-3xl rounded-sm border border-line shadow-2xl my-4">
             <div className="flex items-center justify-between px-5 py-4 border-b border-line">
               <h3 className="font-display text-xl font-semibold">
-                {editing ? "Editar quincena" : "Nueva quincena"}
+                {editing ? "Editar planilla" : tipo === "mensual" ? "Nuevo mes" : "Nueva quincena"}
               </h3>
               <button onClick={cerrarFormulario}>
                 <X size={18} />
@@ -744,13 +1035,59 @@ export default function HorasQuincenalesPage() {
             </div>
 
             <form onSubmit={guardar} className="p-5">
+              <div className="flex gap-1 mb-4">
+                {[
+                  ["quincenal", "Quincenal"],
+                  ["mensual", "Mensual"],
+                ].map(([valor, etiqueta]) => (
+                  <button
+                    key={valor}
+                    type="button"
+                    onClick={() => cambiarTipo(valor)}
+                    className={`px-3 py-1.5 rounded-sm text-sm font-medium border ${
+                      tipo === valor
+                        ? "bg-ink text-paper border-ink"
+                        : "bg-white text-ink border-line hover:bg-[#F2EEE3]"
+                    }`}
+                  >
+                    {etiqueta}
+                  </button>
+                ))}
+              </div>
+
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                <Field label="Desde">
-                  <input type="date" className={inputCls} value={desde} onChange={(e) => setDesde(e.target.value)} required />
-                </Field>
-                <Field label="Hasta">
-                  <input type="date" className={inputCls} value={hasta} onChange={(e) => setHasta(e.target.value)} required />
-                </Field>
+                {tipo === "mensual" ? (
+                  <Field label="Mes">
+                    <input
+                      type="month"
+                      className={inputCls}
+                      value={mes}
+                      onChange={(e) => setMes(e.target.value)}
+                      required
+                    />
+                  </Field>
+                ) : (
+                  <>
+                    <Field label="Desde">
+                      <input
+                        type="date"
+                        className={inputCls}
+                        value={desde}
+                        onChange={(e) => setDesde(e.target.value)}
+                        required
+                      />
+                    </Field>
+                    <Field label="Hasta">
+                      <input
+                        type="date"
+                        className={inputCls}
+                        value={hasta}
+                        onChange={(e) => setHasta(e.target.value)}
+                        required
+                      />
+                    </Field>
+                  </>
+                )}
                 <Field label="Entrega al jefe">
                   <input
                     type="date"
@@ -785,7 +1122,8 @@ export default function HorasQuincenalesPage() {
                 </div>
 
                 <p className="text-[11px] text-[#8A8578] mt-1.5">
-                  Subí la planilla que le pasás al jefe. La IA lee los nombres, las columnas por frente y las horas.
+                  Subí la planilla que le pasás al jefe. La IA lee los nombres, las columnas por frente, los días
+                  trabajados y las horas.
                 </p>
 
                 {iaDisponible === false && (
@@ -813,6 +1151,33 @@ export default function HorasQuincenalesPage() {
                 )}
               </div>
 
+              <div className="border border-line rounded-sm bg-[#F9F7F1] px-3 py-2.5 mb-4 flex items-center justify-between gap-2 flex-wrap">
+                <span className="flex items-center gap-1.5 text-xs uppercase tracking-wide text-[#6B6558]">
+                  <FileSpreadsheet size={13} color="#3D5A2E" /> Excel (opcional)
+                </span>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {excelNuevo || excel ? (
+                    <span className="text-xs text-[#6B6558] max-w-[220px] truncate">
+                      {excelNuevo?.name || excel?.name}
+                    </span>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => excelInputRef.current?.click()}
+                    className="flex items-center gap-1.5 border border-line bg-white px-3 py-1.5 rounded-sm text-sm font-medium text-ink hover:bg-[#F2EEE3]"
+                  >
+                    <FileSpreadsheet size={15} /> {excelNuevo || excel ? "Cambiar Excel" : "Adjuntar Excel"}
+                  </button>
+                  <input
+                    ref={excelInputRef}
+                    type="file"
+                    accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
+                    className="hidden"
+                    onChange={onExcel}
+                  />
+                </div>
+              </div>
+
               <div className="mb-4">
                 <span className="block text-xs uppercase tracking-wide text-[#6B6558] mb-1">
                   Columnas (frentes u obras)
@@ -821,11 +1186,20 @@ export default function HorasQuincenalesPage() {
                   {columnas.map((c) => (
                     <div key={c.key} className="flex items-center gap-1 border border-line rounded-sm bg-white px-2 py-1">
                       <input
-                        className="bg-transparent text-sm outline-none w-32"
+                        className="bg-transparent text-sm outline-none w-28"
                         value={c.nombre}
                         onChange={(e) => renombrarColumna(c.key, e.target.value)}
                         placeholder="Frente"
                       />
+                      <select
+                        className="bg-transparent text-[11px] text-[#6B6558] outline-none border-l border-line pl-1"
+                        value={c.tipo}
+                        onChange={(e) => cambiarTipoColumna(c.key, e.target.value)}
+                        title="Tipo de columna"
+                      >
+                        <option value="horas">Horas</option>
+                        <option value="dias">Días</option>
+                      </select>
                       <button
                         type="button"
                         onClick={() => quitarColumna(c.key)}
@@ -848,9 +1222,7 @@ export default function HorasQuincenalesPage() {
 
               <div className="mb-4">
                 <div className="flex items-center justify-between mb-1 gap-2 flex-wrap">
-                  <span className="block text-xs uppercase tracking-wide text-[#6B6558]">
-                    Personas y horas
-                  </span>
+                  <span className="block text-xs uppercase tracking-wide text-[#6B6558]">Personas y horas</span>
                   <span className="text-xs text-[#6B6558]">
                     Total: <span className="font-semibold text-ink">{fmtMin(totalGeneral)}</span>
                   </span>
@@ -869,6 +1241,7 @@ export default function HorasQuincenalesPage() {
                             className="text-center px-2 py-1.5 font-medium text-[#6B6558] text-xs uppercase tracking-wide min-w-[80px]"
                           >
                             {c.nombre || "—"}
+                            {c.tipo === "dias" && <span className="block text-[9px] normal-case">días</span>}
                           </th>
                         ))}
                         <th className="text-right px-2 py-1.5 font-medium text-[#6B6558] text-xs uppercase tracking-wide min-w-[70px]">
@@ -895,14 +1268,19 @@ export default function HorasQuincenalesPage() {
                                 className="w-full bg-transparent px-1 py-1 text-sm text-center outline-none"
                                 value={f.valores?.[c.key] ?? ""}
                                 onChange={(e) => actualizarCelda(idx, c.key, e.target.value)}
-                                onBlur={() => normalizarCelda(idx, c.key)}
-                                placeholder="0:00"
+                                onBlur={() => normalizarCelda(idx, c)}
+                                placeholder={c.tipo === "dias" ? "0" : "0:00"}
                                 inputMode="numeric"
                               />
                             </td>
                           ))}
                           <td className="px-2 py-1 text-right font-medium whitespace-nowrap">
-                            {fmtMin(totalFila(f, columnas))}
+                            {fmtMin(
+                              columnas.reduce(
+                                (a, c) => (c.tipo === "dias" ? a : a + aMinutos(f.valores?.[c.key])),
+                                0
+                              )
+                            )}
                           </td>
                           <td className="px-1 py-1">
                             <button
@@ -918,11 +1296,21 @@ export default function HorasQuincenalesPage() {
                       ))}
                       <tr className="border-t-2 border-[#D8D2C4] bg-[#F7F4EC]">
                         <td className="px-2 py-1.5 font-semibold">TOTAL</td>
-                        {columnas.map((c) => (
-                          <td key={c.key} className="px-2 py-1.5 text-center font-semibold whitespace-nowrap">
-                            {fmtMin(totalColumna(filas, c.key))}
-                          </td>
-                        ))}
+                        {columnas.map((c) => {
+                          const total = filas.reduce(
+                            (a, f) =>
+                              a +
+                              (c.tipo === "dias"
+                                ? aDias(f.valores?.[c.key])
+                                : aMinutos(f.valores?.[c.key])),
+                            0
+                          );
+                          return (
+                            <td key={c.key} className="px-2 py-1.5 text-center font-semibold whitespace-nowrap">
+                              {c.tipo === "dias" ? total : fmtMin(total)}
+                            </td>
+                          );
+                        })}
                         <td className="px-2 py-1.5 text-right font-semibold whitespace-nowrap">
                           {fmtMin(totalGeneral)}
                         </td>
@@ -956,8 +1344,8 @@ export default function HorasQuincenalesPage() {
                 </div>
 
                 <p className="text-[11px] text-[#8A8578] mt-1">
-                  Las horas se cargan como H:MM (por ejemplo 11:50 son 11 horas y 50 minutos). También podés poner
-                  48 y se toma como 48:00.
+                  Las horas van como H:MM (11:50 son 11 horas y 50 minutos); también podés poner 48 y se toma como
+                  48:00. Las columnas marcadas como «Días» se suman aparte y no entran en el total de horas.
                 </p>
               </div>
 
@@ -986,7 +1374,7 @@ export default function HorasQuincenalesPage() {
                   disabled={enviando}
                   className="px-4 py-2 bg-ink text-paper rounded-sm text-sm font-medium hover:bg-[#333731] disabled:opacity-60"
                 >
-                  {enviando ? "Guardando..." : editing ? "Guardar cambios" : "Guardar quincena"}
+                  {enviando ? "Guardando..." : editing ? "Guardar cambios" : "Guardar planilla"}
                 </button>
               </div>
             </form>
@@ -997,9 +1385,11 @@ export default function HorasQuincenalesPage() {
       {confirmarBorrar && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div className="bg-card w-full max-w-sm rounded-sm border border-line shadow-2xl p-5">
-            <h3 className="font-display text-lg font-semibold mb-2">¿Eliminar esta quincena?</h3>
+            <h3 className="font-display text-lg font-semibold mb-2">¿Eliminar esta planilla?</h3>
             <p className="text-sm text-[#6B6558] mb-4">
-              {formatFecha(confirmarBorrar.desde)} al {formatFecha(confirmarBorrar.hasta)}
+              {confirmarBorrar.tipo === "mensual"
+                ? nombreMes(confirmarBorrar.desde)
+                : `${formatFecha(confirmarBorrar.desde)} al ${formatFecha(confirmarBorrar.hasta)}`}
             </p>
             <div className="flex justify-end gap-2">
               <button
@@ -1020,7 +1410,10 @@ export default function HorasQuincenalesPage() {
       )}
 
       {imprimirCarga && (
-        <DocPrint titulo="Horas quincenales" numero={null}>
+        <DocPrint
+          titulo={imprimirCarga.tipo === "mensual" ? "Horas mensuales" : "Horas quincenales"}
+          numero={null}
+        >
           <style>{`@media print { .hq-no-print { display: none !important; } }`}</style>
           <div
             className="hq-no-print"
@@ -1060,8 +1453,11 @@ export default function HorasQuincenalesPage() {
           <DocGrid
             datos={[
               {
-                label: "Período",
-                valor: `${formatFecha(imprimirCarga.desde)} al ${formatFecha(imprimirCarga.hasta)}`,
+                label: imprimirCarga.tipo === "mensual" ? "Mes" : "Período",
+                valor:
+                  imprimirCarga.tipo === "mensual"
+                    ? nombreMes(imprimirCarga.desde)
+                    : `${formatFecha(imprimirCarga.desde)} al ${formatFecha(imprimirCarga.hasta)}`,
               },
               { label: "Entrega", valor: formatFecha(imprimirCarga.fecha_entrega) },
               { label: "Registrado por", valor: imprimirCarga.usuario_email || "—" },
@@ -1071,21 +1467,21 @@ export default function HorasQuincenalesPage() {
           <DocTabla
             head={[
               { label: "Nombre" },
-              ...(Array.isArray(imprimirCarga.columnas) ? imprimirCarga.columnas : []).map((nombre) => ({
-                label: nombre,
-                align: "right",
-              })),
+              ...normalizarColumnas(imprimirCarga.columnas).map((c) => ({ label: c.nombre, align: "right" })),
               { label: "Total", align: "right" },
             ]}
             pie={
               <tfoot>
                 <tr>
                   <td style={{ padding: "8px 10px", fontWeight: 700 }}>TOTAL</td>
-                  {(Array.isArray(imprimirCarga.columnas) ? imprimirCarga.columnas : []).map((_, i) => (
-                    <td key={i} style={{ padding: "8px 10px", fontWeight: 700, textAlign: "right" }}>
-                      {fmtMin(totalColumna(imprimirCarga.detalle, i))}
-                    </td>
-                  ))}
+                  {normalizarColumnas(imprimirCarga.columnas).map((c, i) => {
+                    const total = totalColumnaStored(imprimirCarga.detalle, i);
+                    return (
+                      <td key={i} style={{ padding: "8px 10px", fontWeight: 700, textAlign: "right" }}>
+                        {c.tipo === "dias" ? total : fmtMin(total)}
+                      </td>
+                    );
+                  })}
                   <td style={{ padding: "8px 10px", fontWeight: 700, textAlign: "right" }}>
                     {fmtMin(Number(imprimirCarga.total_minutos) || 0)}
                   </td>
@@ -1093,25 +1489,24 @@ export default function HorasQuincenalesPage() {
               </tfoot>
             }
           >
-            {(Array.isArray(imprimirCarga.detalle) ? imprimirCarga.detalle : []).map((p, i) => (
-              <DocFila
-                key={i}
-                zebra={i % 2 === 1}
-                celdas={[
-                  { valor: p.nombre },
-                  ...(Array.isArray(p.minutos) ? p.minutos : []).map((m) => ({
-                    valor: fmtMin(m),
-                    align: "right",
-                  })),
-                  {
-                    valor: fmtMin(
-                      (Array.isArray(p.minutos) ? p.minutos : []).reduce((a, b) => a + b, 0)
-                    ),
-                    align: "right",
-                  },
-                ]}
-              />
-            ))}
+            {(Array.isArray(imprimirCarga.detalle) ? imprimirCarga.detalle : []).map((p, i) => {
+              const cols = normalizarColumnas(imprimirCarga.columnas);
+              const vals = valoresDe(p);
+              return (
+                <DocFila
+                  key={i}
+                  zebra={i % 2 === 1}
+                  celdas={[
+                    { valor: p.nombre },
+                    ...cols.map((c, j) => ({
+                      valor: c.tipo === "dias" ? Number(vals[j]) || 0 : fmtMin(vals[j]),
+                      align: "right",
+                    })),
+                    { valor: fmtMin(totalHorasPersona(p, cols)), align: "right" },
+                  ]}
+                />
+              );
+            })}
           </DocTabla>
 
           <DocNota label="Observaciones" texto={imprimirCarga.observaciones} />
@@ -1120,18 +1515,4 @@ export default function HorasQuincenalesPage() {
       )}
     </>
   );
-}
-
-function totalFila(fila, columnas) {
-  return (columnas || []).reduce((acc, c) => acc + aMinutos(fila?.valores?.[c.key]), 0);
-}
-
-function totalColumna(filas, keyOrIndex) {
-  if (!Array.isArray(filas)) return 0;
-  return filas.reduce((acc, f) => {
-    if (typeof keyOrIndex === "number") {
-      return acc + (Array.isArray(f.minutos) ? f.minutos[keyOrIndex] || 0 : 0);
-    }
-    return acc + aMinutos(f?.valores?.[keyOrIndex]);
-  }, 0);
 }
