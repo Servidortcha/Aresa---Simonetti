@@ -19,6 +19,7 @@ import {
   Download,
 } from "lucide-react";
 import { DocPrint, DocGrid, DocTabla, DocFila, DocNota, DocFirmas } from "../../../components/DocPrint";
+import { abrirArchivoFirmado, urlFirmada } from "../../../lib/archivos";
 
 const inputCls =
   "w-full px-3 py-2 bg-white border border-line rounded-sm text-sm text-ink focus:outline-none focus:ring-2 focus:ring-green focus:border-transparent";
@@ -420,11 +421,13 @@ export default function HorasQuincenalesPage() {
     setColumnas(cols.length ? cols : columnasIniciales());
     setFilas(filasCarga);
     limpiarArchivo();
-    if (carga.archivo?.url) {
+    if (carga.archivo?.path || carga.archivo?.url) {
       setArchivo(carga.archivo);
-      setPreviewUrl(carga.archivo.url);
+      urlFirmada("horas-quincenales", carga.archivo)
+        .then((u) => setPreviewUrl(u))
+        .catch(() => setPreviewUrl(null));
     }
-    if (carga.excel?.url) setExcel(carga.excel);
+    if (carga.excel?.path || carga.excel?.url) setExcel(carga.excel);
     setShowForm(true);
   }
 
@@ -697,10 +700,9 @@ export default function HorasQuincenalesPage() {
           .from("horas-quincenales")
           .upload(path, archivoNuevo, { cacheControl: "3600", upsert: false });
         if (upErr) throw new Error("Error al subir la imagen: " + upErr.message);
-        const { data: pub } = supabase.storage.from("horas-quincenales").getPublicUrl(path);
         archivoFinal = {
           name: archivoNuevo.name || "planilla",
-          url: pub.publicUrl,
+          path,
           type: archivoNuevo.type || "",
         };
       }
@@ -714,10 +716,9 @@ export default function HorasQuincenalesPage() {
           .from("horas-quincenales")
           .upload(path, excelNuevo, { cacheControl: "3600", upsert: false });
         if (upErr) throw new Error("Error al subir el Excel: " + upErr.message);
-        const { data: pub } = supabase.storage.from("horas-quincenales").getPublicUrl(path);
         excelFinal = {
           name: excelNuevo.name || "horas.xlsx",
-          url: pub.publicUrl,
+          path,
           type: excelNuevo.type || "",
         };
       }
@@ -776,6 +777,15 @@ export default function HorasQuincenalesPage() {
     setConfirmacion("Planilla eliminada");
     setTimeout(() => setConfirmacion(null), 3000);
     cargar();
+  }
+
+  async function abrirAdjunto(adjunto) {
+    try {
+      setError(null);
+      await abrirArchivoFirmado("horas-quincenales", adjunto);
+    } catch (err) {
+      setError(err.message);
+    }
   }
 
   function imprimir(carga) {
@@ -992,17 +1002,25 @@ export default function HorasQuincenalesPage() {
                   )}
                 </div>
 
-                {(c.archivo?.url || c.excel?.url) && (
+                {(c.archivo?.path || c.archivo?.url || c.excel?.path || c.excel?.url) && (
                   <div className="mt-2 flex items-center gap-3 flex-wrap text-xs">
-                    {c.archivo?.url && (
-                      <a href={c.archivo.url} target="_blank" rel="noreferrer" className="text-[#8A8578] hover:underline">
+                    {(c.archivo?.path || c.archivo?.url) && (
+                      <button
+                        type="button"
+                        onClick={() => abrirAdjunto(c.archivo)}
+                        className="text-[#8A8578] hover:underline"
+                      >
                         Ver planilla
-                      </a>
+                      </button>
                     )}
-                    {c.excel?.url && (
-                      <a href={c.excel.url} target="_blank" rel="noreferrer" className="text-[#8A8578] hover:underline">
+                    {(c.excel?.path || c.excel?.url) && (
+                      <button
+                        type="button"
+                        onClick={() => abrirAdjunto(c.excel)}
+                        className="text-[#8A8578] hover:underline"
+                      >
                         Excel original
-                      </a>
+                      </button>
                     )}
                   </div>
                 )}
