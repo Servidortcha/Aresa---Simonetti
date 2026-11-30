@@ -6,6 +6,7 @@ import { supabase } from "../../../lib/supabaseClient";
 import { useAuth } from "../../../lib/AuthContext";
 import { Wrench, Download, Printer, Paperclip, Pencil, FileText, X } from "lucide-react";
 import { DocPrint, DocGrid, DocTabla, DocFila, DocNota } from "../../../components/DocPrint";
+import DxfViewer from "../../../components/DxfViewer";
 
 const TIPOS = ["Corte Láser", "Tornería"];
 const emptyForm = {
@@ -534,6 +535,16 @@ export default function TrabajosPage() {
                           = {areaDeArchivo({ cantidad: a.cantidad, largo_mm: a.largo_mm || form.largo_mm, ancho_mm: a.ancho_mm || form.ancho_mm }, 0, 0).toFixed(3)} m² en este archivo
                         </p>
                       )}
+                      <DxfViewer
+                        url={a.url}
+                        nombre={a.name}
+                        alto={150}
+                        onMedidas={(largo, ancho) =>
+                          setArchivosActuales((prev) =>
+                            prev.map((x, i) => (i === idx ? { ...x, largo_mm: String(largo), ancho_mm: String(ancho) } : x))
+                          )
+                        }
+                      />
                     </li>
                   ))}
                 </ul>
@@ -565,6 +576,16 @@ export default function TrabajosPage() {
                           = {areaDeArchivo({ cantidad: item.cantidad, largo_mm: item.largo_mm || form.largo_mm, ancho_mm: item.ancho_mm || form.ancho_mm }, 0, 0).toFixed(3)} m² en este archivo
                         </p>
                       )}
+                      <DxfViewer
+                        file={item.file}
+                        nombre={item.file?.name}
+                        alto={150}
+                        onMedidas={(largo, ancho) =>
+                          setArchivosSeleccionados((prev) =>
+                            prev.map((x, i) => (i === idx ? { ...x, largo_mm: String(largo), ancho_mm: String(ancho) } : x))
+                          )
+                        }
+                      />
                     </li>
                   ))}
                 </ul>
@@ -835,7 +856,7 @@ export default function TrabajosPage() {
 
       {archivosAbiertos && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={() => setArchivosAbiertos(null)}>
-          <div className="bg-card w-full max-w-sm rounded-sm border border-line shadow-2xl p-5" onClick={(e) => e.stopPropagation()}>
+          <div className="bg-card w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-sm border border-line shadow-2xl p-5" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-2">
               <h3 className="font-display text-lg font-semibold">Archivos DXF</h3>
               <button onClick={() => setArchivosAbiertos(null)} className="text-[#8A8578] hover:text-ink" aria-label="Cerrar">
@@ -860,6 +881,7 @@ export default function TrabajosPage() {
                         {d.area != null ? ` = ${d.area.toFixed(3)}m²` : ""}
                       </p>
                     )}
+                    {a?.url && <DxfViewer url={a.url} nombre={d.nombre} alto={200} />}
                   </li>
                 );
               })}
