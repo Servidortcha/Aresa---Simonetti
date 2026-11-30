@@ -6,6 +6,7 @@ import { supabase } from "../../lib/supabaseClient";
 import { AuthContext } from "../../lib/AuthContext";
 import Nav from "../../components/Nav";
 import Footer from "../../components/Footer";
+import Asistente from "../../components/Asistente";
 
 export default function ProtectedLayout({ children }) {
   const router = useRouter();
@@ -56,6 +57,7 @@ export default function ProtectedLayout({ children }) {
       <Nav userEmail={session.user?.email} rol={rol} />
       <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-6 sm:py-8 pb-[max(2rem,env(safe-area-inset-bottom))]">{children}</div>
       <Footer />
+      <Asistente />
     </AuthContext.Provider>
   );
 }
