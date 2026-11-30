@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sin conexión · Simonetti</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #f2eee3;
+        color: #1c1f1c;
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        padding: 24px;
+        text-align: center;
+      }
+      .marca {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        background: #f4791e;
+        margin-bottom: 18px;
+      }
+      h1 {
+        font-size: 22px;
+        font-weight: 600;
+        margin: 0 0 10px;
+      }
+      p {
+        font-size: 14px;
+        color: #6b6558;
+        line-height: 1.6;
+        max-width: 340px;
+        margin: 0 auto 22px;
+      }
+      button {
+        background: #4a4b4d;
+        color: #f2eee3;
+        border: none;
+        padding: 12px 22px;
+        font-size: 14px;
+        border-radius: 3px;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <span class="marca"></span>
+      <h1>Sin conexión</h1>
+      <p>
+        No hay señal en este momento. Lo que hayas cargado en Partes diarios u Horas queda guardado
+        como borrador en este dispositivo.
+      </p>
+      <button onclick="location.reload()">Reintentar</button>
+    </main>
+  </body>
+</html>

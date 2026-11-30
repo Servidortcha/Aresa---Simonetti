@@ -1,8 +1,8 @@
 {
-  "name": "Inventario · Simonetti Montajes Industriales",
-  "short_name": "Almacén Simonetti",
-  "description": "Control de inventario de insumos",
-  "start_url": "/ingreso-egreso",
+  "name": "ERP Simonetti Montajes Industriales",
+  "short_name": "Simonetti ERP",
+  "description": "Stock, partes diarios, horas, trabajos y compras de Simonetti Montajes Industriales",
+  "start_url": "/",
   "display": "standalone",
   "background_color": "#F2EEE3",
   "theme_color": "#4A4B4D",

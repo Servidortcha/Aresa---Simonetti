@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { DocPrint, DocGrid, DocTabla, DocFila, DocNota, DocFirmas } from "../../../components/DocPrint";
 import { abrirArchivoFirmado, urlFirmada } from "../../../lib/archivos";
+import { useBorrador } from "../../../lib/useBorrador";
 
 const inputCls =
   "w-full px-3 py-2 bg-white border border-line rounded-sm text-sm text-ink focus:outline-none focus:ring-2 focus:ring-green focus:border-transparent";
@@ -256,6 +257,30 @@ export default function HorasQuincenalesPage() {
   const archivoInputRef = useRef(null);
   const excelInputRef = useRef(null);
   const previewRef = useRef(null);
+
+  // Borrador local de la planilla nueva: nombres, columnas y horas quedan
+  // en el dispositivo hasta que se guarda en el servidor.
+  const datosBorrador = useMemo(
+    () => ({ tipo, mes, desde, hasta, fechaEntrega, observaciones, columnas, filas }),
+    [tipo, mes, desde, hasta, fechaEntrega, observaciones, columnas, filas]
+  );
+  const { recuperado: borradorRecuperado, limpiarBorrador } = useBorrador(
+    `borrador:horas:${session?.user?.id || "anon"}`,
+    datosBorrador,
+    {
+      habilitado: showForm && !editing,
+      onRestaurar: (d) => {
+        if (d.tipo) setTipo(d.tipo);
+        if (d.mes) setMes(d.mes);
+        if (d.desde) setDesde(d.desde);
+        if (d.hasta) setHasta(d.hasta);
+        if (d.fechaEntrega) setFechaEntrega(d.fechaEntrega);
+        setObservaciones(d.observaciones || "");
+        if (Array.isArray(d.columnas) && d.columnas.length) setColumnas(d.columnas);
+        if (Array.isArray(d.filas) && d.filas.length) setFilas(d.filas);
+      },
+    }
+  );
 
   useEffect(() => {
     if (rol && !["admin", "subadmin", "encargado", "supervision"].includes(rol)) {
@@ -749,6 +774,7 @@ export default function HorasQuincenalesPage() {
 
       setShowForm(false);
       limpiarArchivo();
+      limpiarBorrador();
       setConfirmacion(editing ? "Planilla actualizada" : "Planilla guardada");
       setTimeout(() => setConfirmacion(null), 3000);
       cargar();
@@ -1053,6 +1079,13 @@ export default function HorasQuincenalesPage() {
             </div>
 
             <form onSubmit={guardar} className="p-5">
+              {!editing && (
+                <p className="text-[11px] text-[#8A8578] mb-3">
+                  {borradorRecuperado
+                    ? "Recuperamos la planilla que tenías sin guardar."
+                    : "Borrador automático: la planilla queda en este dispositivo hasta que la guardes."}
+                </p>
+              )}
               <div className="flex gap-1 mb-4">
                 {[
                   ["quincenal", "Quincenal"],

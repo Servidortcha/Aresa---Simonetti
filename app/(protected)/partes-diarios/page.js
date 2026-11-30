@@ -6,6 +6,7 @@ import { supabase } from "../../../lib/supabaseClient";
 import { useAuth } from "../../../lib/AuthContext";
 import { ClipboardList, Plus, X, Pencil, Trash2, Paperclip, FileText, Printer, ShieldCheck, ChevronDown, Mic, Square, Sparkles, Loader2, Check } from "lucide-react";
 import { DocPrint, DocGrid, DocTabla, DocFila, DocNota } from "../../../components/DocPrint";
+import { useBorrador } from "../../../lib/useBorrador";
 
 const inputCls = "w-full px-3 py-2 bg-white border border-line rounded-sm text-sm text-ink focus:outline-none focus:ring-2 focus:ring-green focus:border-transparent";
 const textareaCls = inputCls + " resize-y min-h-[90px]";
@@ -82,6 +83,28 @@ export default function PartesDiariosPage() {
   const timerRef = useRef(null);
   const audioUrlRef = useRef(null);
   const ultimoAudioRef = useRef(null);
+
+  // Borrador local del parte nuevo: si se corta la señal o se cierra la
+  // página, al volver se recupera lo escrito. No aplica a partes en edición.
+  const datosBorrador = useMemo(
+    () => ({ frenteId, fecha, tareas, novedades, numeroParte, horas }),
+    [frenteId, fecha, tareas, novedades, numeroParte, horas]
+  );
+  const { recuperado: borradorRecuperado, limpiarBorrador } = useBorrador(
+    `borrador:parte:${session?.user?.id || "anon"}`,
+    datosBorrador,
+    {
+      habilitado: showForm && !editing,
+      onRestaurar: (d) => {
+        if (d.frenteId) setFrenteId(d.frenteId);
+        if (d.fecha) setFecha(d.fecha);
+        setTareas(d.tareas || "");
+        setNovedades(d.novedades || "");
+        setNumeroParte(d.numeroParte || "");
+        if (Array.isArray(d.horas) && d.horas.length) setHoras(d.horas);
+      },
+    }
+  );
 
   useEffect(() => {
     if (rol && rol !== "admin" && rol !== "encargado" && rol !== "supervision" && rol !== "subadmin") router.replace("/ingreso-egreso");
@@ -613,6 +636,7 @@ export default function PartesDiariosPage() {
     }
     detenerGrabacion(true);
     limpiarAudio();
+    limpiarBorrador();
     setShowForm(false);
     setConfirmacion(editing ? "Parte actualizado" : "Parte guardado");
     setTimeout(() => setConfirmacion(null), 3000);
@@ -901,6 +925,13 @@ export default function PartesDiariosPage() {
               </button>
             </div>
             <form onSubmit={submit} className="p-5">
+              {!editing && (
+                <p className="text-[11px] text-[#8A8578] mb-3">
+                  {borradorRecuperado
+                    ? "Recuperamos lo que tenías escrito sin guardar."
+                    : "Borrador automático: si se corta la señal, lo escrito queda en este dispositivo."}
+                </p>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <Field label="Frente de trabajo">
                   <select

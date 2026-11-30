@@ -1,4 +1,6 @@
 import "./globals.css";
+import RegistroSW from "../components/RegistroSW";
+import EstadoConexion from "../components/EstadoConexion";
 
 export const metadata = {
   title: "Inventario · Simonetti Montajes Industriales",
@@ -18,7 +20,11 @@ export const viewport = {
 export default function RootLayout({ children }) {
   return (
     <html lang="es">
-      <body>{children}</body>
+      <body>
+        {children}
+        <RegistroSW />
+        <EstadoConexion />
+      </body>
     </html>
   );
 }
