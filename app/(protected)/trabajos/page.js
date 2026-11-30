@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../../lib/supabaseClient";
 import { useAuth } from "../../../lib/AuthContext";
-import { Wrench, Download, Printer, Paperclip, Pencil, FileText, X } from "lucide-react";
+import { Wrench, Download, Printer, Paperclip, Pencil, FileText, X, CheckCircle2, Clock } from "lucide-react";
 import { DocPrint, DocGrid, DocTabla, DocFila, DocNota } from "../../../components/DocPrint";
 import DxfViewer from "../../../components/DxfViewer";
 
@@ -111,6 +111,27 @@ export default function TrabajosPage() {
   const [pagina, setPagina] = useState(1);
   const [tarjeta, setTarjeta] = useState(null);
   const [archivosAbiertos, setArchivosAbiertos] = useState(null);
+  const [guardandoEstado, setGuardandoEstado] = useState(null);
+
+  // Marca un trabajo como realizado/pendiente sin abrir el formulario.
+  async function alternarConfirmado(t) {
+    if (guardandoEstado) return;
+    const nuevo = !t.confirmado;
+    setGuardandoEstado(t.id);
+    setError(null);
+    setTrabajos((prev) => prev.map((x) => (x.id === t.id ? { ...x, confirmado: nuevo } : x)));
+
+    const { error: err } = await supabase.from("trabajos").update({ confirmado: nuevo }).eq("id", t.id);
+
+    if (err) {
+      setTrabajos((prev) => prev.map((x) => (x.id === t.id ? { ...x, confirmado: t.confirmado } : x)));
+      setError("No se pudo actualizar el estado: " + err.message);
+    } else {
+      setConfirmacion(nuevo ? "Trabajo marcado como realizado" : "Trabajo marcado como pendiente");
+      setTimeout(() => setConfirmacion(null), 2500);
+    }
+    setGuardandoEstado(null);
+  }
 
   const esLaser = form.tipo === "Corte Láser";
   const corteComputo = useMemo(() => {
@@ -359,7 +380,7 @@ export default function TrabajosPage() {
       "N°": nro(t.numero) || "",
       Fecha: new Date(t.fecha).toLocaleString("es-MX"),
       Tipo: t.tipo,
-      Estado: t.confirmado ? "Confirmado" : "Pendiente",
+      Estado: t.confirmado ? "Realizado" : "Pendiente",
       Cliente: t.cliente || "",
       Obra: t.fabricacion_id ? (obraPorId[t.fabricacion_id]?.nombre || "") : "",
       Descripción: t.descripcion || "",
@@ -595,7 +616,7 @@ export default function TrabajosPage() {
 
           <label className="flex items-center gap-2 text-sm text-ink mb-4 mt-1 cursor-pointer">
             <input type="checkbox" checked={form.confirmado} onChange={(e) => setForm({ ...form, confirmado: e.target.checked })} />
-            Confirmado (el corte ya se hizo y los datos están completos)
+            Realizado (el corte ya se hizo y los datos están completos)
           </label>
           {!form.confirmado && (
             <p className="text-xs text-[#B25A1E] -mt-3 mb-4">
@@ -613,7 +634,7 @@ export default function TrabajosPage() {
             <h2 className="font-display text-xl font-semibold text-ink">Historial de trabajos</h2>
             <div className="flex gap-3 flex-wrap">
               <div className="flex gap-1">
-                {["Todos", "Pendientes", "Confirmados"].map((e) => (
+                {["Todos", "Pendientes", "Realizados"].map((e) => (
                   <button
                     key={e}
                     onClick={() => { setFiltroEstado(e); setPagina(1); }}
@@ -669,7 +690,7 @@ export default function TrabajosPage() {
                       className="inline-block text-xs font-medium px-2 py-0.5 rounded-sm"
                       style={{ backgroundColor: t.confirmado ? "#EAF0E4" : "#FBEFE6", color: t.confirmado ? "#3D5A2E" : "#B25A1E" }}
                     >
-                      {t.confirmado ? "Confirmado" : "Pendiente"}
+                      {t.confirmado ? "Realizado" : "Pendiente"}
                     </span>
                   </div>
                   <div className="font-medium leading-snug">{t.cliente || "Sin cliente"}</div>
@@ -704,7 +725,17 @@ export default function TrabajosPage() {
                     </div>
                   </div>
                   <div className="flex items-center justify-between gap-2 mt-3">
-                    <div className="flex gap-2">
+                    <div className="flex gap-2 flex-wrap">
+                      <button
+                        onClick={() => alternarConfirmado(t)}
+                        disabled={guardandoEstado === t.id}
+                        className="flex items-center gap-1.5 px-3 py-2 border border-line rounded-sm text-sm font-medium disabled:opacity-50"
+                        style={{ color: t.confirmado ? "#B25A1E" : "#3D5A2E" }}
+                        title={t.confirmado ? "Marcar como pendiente" : "Marcar como realizado"}
+                      >
+                        {t.confirmado ? <Clock size={15} /> : <CheckCircle2 size={15} />}
+                        {guardandoEstado === t.id ? "Guardando..." : t.confirmado ? "Pendiente" : "Realizado"}
+                      </button>
                       <button onClick={() => abrirEditar(t)} className="flex items-center gap-1.5 px-3 py-2 border border-line rounded-sm text-sm font-medium text-ink">
                         <Pencil size={15} /> Editar
                       </button>
@@ -759,12 +790,17 @@ export default function TrabajosPage() {
                       </span>
                     </td>
                     <td className="px-4 py-3">
-                      <span
-                        className="inline-block text-xs font-medium px-2 py-0.5 rounded-sm whitespace-nowrap"
+                      <button
+                        type="button"
+                        onClick={() => alternarConfirmado(t)}
+                        disabled={guardandoEstado === t.id}
+                        title={t.confirmado ? "Marcar como pendiente" : "Marcar como realizado"}
+                        className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-sm whitespace-nowrap hover:opacity-75 disabled:opacity-50"
                         style={{ backgroundColor: t.confirmado ? "#EAF0E4" : "#FBEFE6", color: t.confirmado ? "#3D5A2E" : "#B25A1E" }}
                       >
-                        {t.confirmado ? "Confirmado" : "Pendiente"}
-                      </span>
+                        {t.confirmado ? <CheckCircle2 size={12} /> : <Clock size={12} />}
+                        {guardandoEstado === t.id ? "Guardando..." : t.confirmado ? "Realizado" : "Pendiente"}
+                      </button>
                     </td>
                     <td className="px-4 py-3 text-[#4A463D] whitespace-nowrap">{t.cliente || "—"}</td>
                     <td className="px-4 py-3 text-[#3B5166] whitespace-nowrap">
@@ -814,7 +850,7 @@ export default function TrabajosPage() {
           <DocGrid
             datos={[
               { label: "Fecha", valor: new Date(tarjeta.fecha).toLocaleString("es-MX", { dateStyle: "long", timeStyle: "short" }) },
-              { label: "Estado", valor: tarjeta.confirmado ? "Confirmado" : "Pendiente" },
+              { label: "Estado", valor: tarjeta.confirmado ? "Realizado" : "Pendiente" },
               { label: "Cliente", valor: tarjeta.cliente || "—" },
               { label: "Obra", valor: tarjeta.fabricacion_id ? (obraPorId[tarjeta.fabricacion_id]?.nombre || "—") : "—" },
               { label: "Cantidad", valor: tarjeta.cantidad ?? "—" },
