@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../../lib/supabaseClient";
 import { useAuth } from "../../../lib/AuthContext";
+import { useListaInfinita } from "../../../lib/useListaInfinita";
 import { History, ArrowDownCircle, ArrowUpCircle, Download, Search, Settings2, X } from "lucide-react";
 
 function tipoInfo(tipo) {
@@ -25,51 +26,51 @@ function cantidadConSigno(m) {
 export default function MovimientosPage() {
   const { rol } = useAuth();
   const router = useRouter();
-  const [movimientos, setMovimientos] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-
   const [query, setQuery] = useState("");
+  const [queryDebounced, setQueryDebounced] = useState("");
   const [tipoFilter, setTipoFilter] = useState("todos");
   const [depositoFilter, setDepositoFilter] = useState("todos");
   const [desde, setDesde] = useState("");
   const [hasta, setHasta] = useState("");
 
   useEffect(() => {
-    async function load() {
-      const { data, error } = await supabase
-        .from("movimientos")
-        .select("id, tipo, cantidad, nota, fecha, producto_texto, usuario_email, stock_resultante, insumos(nombre, unidad, deposito)")
-        .order("fecha", { ascending: false });
-      if (error) setError(error.message);
-      else setMovimientos(data);
-      setLoading(false);
-    }
-    load();
-  }, []);
+    const t = setTimeout(() => setQueryDebounced(query), 400);
+    return () => clearTimeout(t);
+  }, [query]);
 
   useEffect(() => {
     if (rol && rol !== "admin" && rol !== "subadmin") router.replace("/ingreso-egreso");
   }, [rol, router]);
 
-  const filtered = useMemo(() => {
-    return movimientos.filter((m) => {
-      if (query) {
-        const q = query.toLowerCase();
-        const ins = (m.insumos?.nombre || "").toLowerCase();
-        const nota = (m.nota || "").toLowerCase();
-        const uso = (m.producto_texto || "").toLowerCase();
-        const usr = (m.usuario_email || "").toLowerCase();
-        if (!(ins.includes(q) || nota.includes(q) || uso.includes(q) || usr.includes(q))) return false;
-      }
-      if (tipoFilter !== "todos" && m.tipo !== tipoFilter) return false;
-      if (depositoFilter !== "todos" && (m.insumos?.deposito || "") !== depositoFilter) return false;
-      const fechaStr = (m.fecha || "").slice(0, 10);
-      if (desde && fechaStr < desde) return false;
-      if (hasta && fechaStr > hasta) return false;
-      return true;
-    });
-  }, [movimientos, query, tipoFilter, depositoFilter, desde, hasta]);
+  // Filtros y paginación en el servidor: viajan de a 50 movimientos.
+  async function construirConsulta() {
+    const columnas =
+      "id, tipo, cantidad, nota, fecha, producto_texto, usuario_email, stock_resultante, insumos!inner(nombre, unidad, deposito)";
+
+    let q = supabase.from("movimientos").select(columnas, { count: "exact" }).order("fecha", { ascending: false });
+
+    if (tipoFilter !== "todos") q = q.eq("tipo", tipoFilter);
+    if (depositoFilter !== "todos") q = q.eq("insumos.deposito", depositoFilter);
+    if (desde) q = q.gte("fecha", `${desde}T00:00:00`);
+    if (hasta) q = q.lte("fecha", `${hasta}T23:59:59`);
+
+    const texto = queryDebounced.trim();
+    if (texto) {
+      const like = `%${texto}%`;
+      const { data: insumos } = await supabase.from("insumos").select("id").ilike("nombre", like).limit(300);
+      const condiciones = [`nota.ilike.${like}`, `producto_texto.ilike.${like}`, `usuario_email.ilike.${like}`];
+      if (insumos?.length) condiciones.push(`insumo_id.in.(${insumos.map((i) => i.id).join(",")})`);
+      q = q.or(condiciones.join(","));
+    }
+
+    return q;
+  }
+
+  const { filas, total, cargando, cargandoMas, error, cargarMas, hayMas } = useListaInfinita({
+    construirConsulta,
+    porPagina: 50,
+    dependencias: [queryDebounced, tipoFilter, depositoFilter, desde, hasta],
+  });
 
   const hayFiltros = query || tipoFilter !== "todos" || depositoFilter !== "todos" || desde || hasta;
 
@@ -83,7 +84,10 @@ export default function MovimientosPage() {
 
   async function exportarExcel() {
     const XLSX = await import("xlsx");
-    const filas = filtered.map((m) => ({
+    // Exporta todo el filtro, no solo lo cargado en pantalla.
+    const { data: todos, error: errExport } = await construirConsulta();
+    if (errExport) return;
+    const filasExport = (todos || []).map((m) => ({
       Fecha: new Date(m.fecha).toLocaleString("es-MX"),
       Insumo: m.insumos?.nombre,
       Depósito: m.insumos?.deposito || "",
@@ -95,7 +99,7 @@ export default function MovimientosPage() {
       Nota: m.nota || "",
       Usuario: m.usuario_email || "",
     }));
-    const hoja = XLSX.utils.json_to_sheet(filas);
+    const hoja = XLSX.utils.json_to_sheet(filasExport);
     const libro = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(libro, hoja, "Movimientos");
     XLSX.writeFile(libro, `movimientos-${new Date().toISOString().slice(0, 10)}.xlsx`);
@@ -148,15 +152,15 @@ export default function MovimientosPage() {
         )}
       </div>
 
-      {!loading && hayFiltros && (
-        <p className="text-xs text-[#8A8578] mb-3">{filtered.length} movimiento{filtered.length !== 1 ? "s" : ""} encontrado{filtered.length !== 1 ? "s" : ""}</p>
+      {!cargando && hayFiltros && (
+        <p className="text-xs text-[#8A8578] mb-3">{total} movimiento{total !== 1 ? "s" : ""} encontrado{total !== 1 ? "s" : ""}</p>
       )}
 
       {/* Móvil: tarjetas */}
       <div className="sm:hidden space-y-3">
-        {loading && <p className="text-center text-sm text-[#8A8578] py-8">Cargando...</p>}
-        {!loading &&
-          filtered.map((m) => {
+        {cargando && <p className="text-center text-sm text-[#8A8578] py-8">Cargando...</p>}
+        {!cargando &&
+          filas.map((m) => {
             const ti = tipoInfo(m.tipo);
             return (
               <div key={m.id} className="bg-white border border-line rounded-sm p-4">
@@ -208,7 +212,7 @@ export default function MovimientosPage() {
               </div>
             );
           })}
-        {!loading && filtered.length === 0 && (
+        {!cargando && filas.length === 0 && (
           <p className="text-center text-sm text-[#8A8578] py-8">{hayFiltros ? "No hay movimientos que coincidan con los filtros" : "Aún no hay movimientos registrados"}</p>
         )}
       </div>
@@ -230,11 +234,11 @@ export default function MovimientosPage() {
             </tr>
           </thead>
           <tbody>
-            {loading && <tr><td colSpan={9} className="px-4 py-8 text-center text-sm text-[#8A8578]">Cargando...</td></tr>}
-            {!loading && filtered.map((m, idx) => {
+            {cargando && <tr><td colSpan={9} className="px-4 py-8 text-center text-sm text-[#8A8578]">Cargando...</td></tr>}
+            {!cargando && filas.map((m, idx) => {
               const ti = tipoInfo(m.tipo);
               return (
-                <tr key={m.id} className={`${idx % 2 === 1 ? "bg-[#F7F4EC]" : ""} ${idx !== filtered.length - 1 ? "border-b border-[#EFEBE0]" : ""}`}>
+                <tr key={m.id} className={`${idx % 2 === 1 ? "bg-[#F7F4EC]" : ""} ${idx !== filas.length - 1 ? "border-b border-[#EFEBE0]" : ""}`}>
                   <td className="px-4 py-3 text-[#6B6558] font-mono whitespace-nowrap">{new Date(m.fecha).toLocaleString("es-MX", { dateStyle: "short", timeStyle: "short" })}</td>
                   <td className="px-4 py-3 font-medium">{m.insumos?.nombre}</td>
                   <td className="px-4 py-3 text-[#6B6558]">{m.insumos?.deposito || "—"}</td>
@@ -252,11 +256,26 @@ export default function MovimientosPage() {
                 </tr>
               );
             })}
-            {!loading && filtered.length === 0 && (
+            {!cargando && filas.length === 0 && (
               <tr><td colSpan={9} className="px-4 py-8 text-center text-sm text-[#8A8578]">{hayFiltros ? "No hay movimientos que coincidan con los filtros" : "Aún no hay movimientos registrados"}</td></tr>
             )}
           </tbody>
         </table>
+      </div>
+
+      <div className="flex items-center justify-between gap-3 mt-4 flex-wrap">
+        <span className="text-xs text-[#8A8578]">
+          Mostrando {filas.length} de {total} movimiento{total !== 1 ? "s" : ""}
+        </span>
+        {hayMas && (
+          <button
+            onClick={cargarMas}
+            disabled={cargandoMas}
+            className="px-4 py-2 border border-line bg-white rounded-sm text-sm font-medium hover:bg-[#F2EEE3] disabled:opacity-50"
+          >
+            {cargandoMas ? "Cargando..." : "Cargar más"}
+          </button>
+        )}
       </div>
     </>
   );

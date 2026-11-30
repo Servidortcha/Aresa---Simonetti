@@ -7,6 +7,7 @@ import { useAuth } from "../../../lib/AuthContext";
 import { ClipboardList, Plus, X, Pencil, Trash2, Paperclip, FileText, Printer, ShieldCheck, ChevronDown, Mic, Square, Sparkles, Loader2, Check } from "lucide-react";
 import { DocPrint, DocGrid, DocTabla, DocFila, DocNota } from "../../../components/DocPrint";
 import { useBorrador } from "../../../lib/useBorrador";
+import { useListaInfinita } from "../../../lib/useListaInfinita";
 
 const inputCls = "w-full px-3 py-2 bg-white border border-line rounded-sm text-sm text-ink focus:outline-none focus:ring-2 focus:ring-green focus:border-transparent";
 const textareaCls = inputCls + " resize-y min-h-[90px]";
@@ -40,7 +41,6 @@ export default function PartesDiariosPage() {
   const soloLectura = esSupervision;
 
   const [frentes, setFrentes] = useState([]);
-  const [partes, setPartes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [confirmacion, setConfirmacion] = useState(null);
@@ -165,23 +165,12 @@ export default function PartesDiariosPage() {
 
   async function cargar() {
     setLoading(true);
-    const [{ data: f, error: ef }, { data: p, error: ep }, { data: fp, error: efp }] = await Promise.all([
+    const [{ data: f, error: ef }, { data: fp, error: efp }] = await Promise.all([
       supabase.from("frentes_trabajo").select("id, nombre, encargado_user_id").order("nombre"),
-      supabase
-        .from("partes_diarios")
-        .select("*")
-        .order("fecha", { ascending: false })
-        .order("created_at", { ascending: false }),
       supabase.from("frente_personas").select("frente_id, nombre"),
     ]);
     if (ef) setError("Error al cargar frentes: " + ef.message);
     else setFrentes(f || []);
-    if (ep) setError("Error al cargar partes: " + ep.message);
-    else {
-      const visibles = (f || []).filter((x) => esGestion || esSupervision || x.encargado_user_id === session?.user?.id);
-      const ids = new Set(visibles.map((x) => x.id));
-      setPartes((p || []).filter((x) => ids.has(x.frente_id)));
-    }
     if (efp) setError("Error al cargar personas: " + efp.message);
     else {
       const map = {};
@@ -194,10 +183,37 @@ export default function PartesDiariosPage() {
     setLoading(false);
   }
 
-  const partesFiltradas = useMemo(
-    () => (filtroFrente === "todos" ? partes : partes.filter((p) => p.frente_id === filtroFrente)),
-    [partes, filtroFrente]
-  );
+  // Los partes viajan de a 12, filtrados por frente en el servidor.
+  function construirConsulta() {
+    let q = supabase
+      .from("partes_diarios")
+      .select("*", { count: "exact" })
+      .order("fecha", { ascending: false })
+      .order("created_at", { ascending: false });
+
+    if (filtroFrente !== "todos") {
+      q = q.eq("frente_id", filtroFrente);
+    } else {
+      const ids = frentesVisibles.map((f) => f.id);
+      if (!ids.length) q = q.eq("frente_id", "00000000-0000-0000-0000-000000000000");
+      else q = q.in("frente_id", ids);
+    }
+    return q;
+  }
+
+  const {
+    filas: partesFiltradas,
+    total: totalPartes,
+    cargando: cargandoPartes,
+    cargandoMas,
+    cargarMas,
+    hayMas,
+    recargar,
+  } = useListaInfinita({
+    construirConsulta,
+    porPagina: 12,
+    dependencias: [filtroFrente, frentesVisibles],
+  });
 
   const nombreFrente = useMemo(() => {
     const map = {};
@@ -640,7 +656,7 @@ export default function PartesDiariosPage() {
     setShowForm(false);
     setConfirmacion(editing ? "Parte actualizado" : "Parte guardado");
     setTimeout(() => setConfirmacion(null), 3000);
-    cargar();
+    recargar();
   }
 
   async function borrar(parte) {
@@ -652,7 +668,7 @@ export default function PartesDiariosPage() {
     setConfirmarBorrar(null);
     setConfirmacion("Parte eliminado");
     setTimeout(() => setConfirmacion(null), 3000);
-    cargar();
+    recargar();
   }
 
   function puedeEditar(parte) {
@@ -825,8 +841,8 @@ export default function PartesDiariosPage() {
       )}
 
       <div className="space-y-3">
-        {loading && <p className="text-center text-sm text-[#8A8578] py-8">Cargando...</p>}
-        {!loading &&
+        {cargandoPartes && <p className="text-center text-sm text-[#8A8578] py-8">Cargando...</p>}
+        {!cargandoPartes &&
           partesFiltradas.map((p) => (
             <div key={p.id} className="bg-white border border-line rounded-sm p-4">
               <div className="flex items-start justify-between gap-2 mb-2">
@@ -910,8 +926,23 @@ export default function PartesDiariosPage() {
               </div>
             </div>
           ))}
-        {!loading && partesFiltradas.length === 0 && (
+        {!cargandoPartes && partesFiltradas.length === 0 && (
           <p className="text-center text-sm text-[#8A8578] py-8">Aún no hay partes diarios cargados.</p>
+        )}
+      </div>
+
+      <div className="flex items-center justify-between gap-3 mt-4 flex-wrap">
+        <span className="text-xs text-[#8A8578]">
+          Mostrando {partesFiltradas.length} de {totalPartes} parte{totalPartes !== 1 ? "s" : ""}
+        </span>
+        {hayMas && (
+          <button
+            onClick={cargarMas}
+            disabled={cargandoMas}
+            className="px-4 py-2 border border-line bg-white rounded-sm text-sm font-medium hover:bg-[#F2EEE3] disabled:opacity-50"
+          >
+            {cargandoMas ? "Cargando..." : "Cargar más"}
+          </button>
         )}
       </div>
 

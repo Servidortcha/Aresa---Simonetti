@@ -109,6 +109,7 @@ export default function TrabajosPage() {
   const [filtroEstado, setFiltroEstado] = useState("Todos");
   const [porPagina, setPorPagina] = useState(10);
   const [pagina, setPagina] = useState(1);
+  const [totalTrabajos, setTotalTrabajos] = useState(0);
   const [tarjeta, setTarjeta] = useState(null);
   const [archivosAbiertos, setArchivosAbiertos] = useState(null);
   const [guardandoEstado, setGuardandoEstado] = useState(null);
@@ -164,17 +165,11 @@ export default function TrabajosPage() {
     return map;
   }, [obras]);
 
-  const trabajosFiltrados = useMemo(
-    () =>
-      trabajos
-        .filter((t) => filtroTipo === "Todos" || t.tipo === filtroTipo)
-        .filter((t) => filtroEstado === "Todos" || (filtroEstado === "Pendientes" ? !t.confirmado : t.confirmado)),
-    [trabajos, filtroTipo, filtroEstado]
-  );
-
-  const totalPaginas = Math.max(1, Math.ceil(trabajosFiltrados.length / porPagina));
+  // La paginación y los filtros se resuelven en Supabase: solo viaja la
+  // página actual, no toda la tabla.
+  const totalPaginas = Math.max(1, Math.ceil(totalTrabajos / porPagina));
   const paginaSegura = Math.min(Math.max(1, pagina), totalPaginas);
-  const trabajosPagina = trabajosFiltrados.slice((paginaSegura - 1) * porPagina, paginaSegura * porPagina);
+  const trabajosPagina = trabajos;
 
   function ControlesPaginacion() {
     return (
@@ -192,7 +187,7 @@ export default function TrabajosPage() {
           </select>
         </label>
         <span className="text-xs text-[#8A8578]">
-          Página {paginaSegura} de {totalPaginas} ({trabajosFiltrados.length} trabajo{trabajosFiltrados.length !== 1 ? "s" : ""})
+          Página {paginaSegura} de {totalPaginas} ({totalTrabajos} trabajo{totalTrabajos !== 1 ? "s" : ""})
         </span>
         <div className="flex gap-1 ml-auto">
           <button
@@ -214,14 +209,25 @@ export default function TrabajosPage() {
     );
   }
 
+  function consultaFiltrada() {
+    let q = supabase.from("trabajos").select("*", { count: "exact" }).order("fecha", { ascending: false });
+    if (filtroTipo !== "Todos") q = q.eq("tipo", filtroTipo);
+    if (filtroEstado !== "Todos") q = q.eq("confirmado", filtroEstado === "Realizados");
+    return q;
+  }
+
   async function cargar() {
     setLoading(true);
-    const [{ data, error }, { data: obrasData, error: errObras }] = await Promise.all([
-      supabase.from("trabajos").select("*").order("fecha", { ascending: false }),
+    const desde = (paginaSegura - 1) * porPagina;
+    const [res, { data: obrasData, error: errObras }] = await Promise.all([
+      consultaFiltrada().range(desde, desde + porPagina - 1),
       supabase.from("fabricaciones").select("id, nombre, cliente, estado").order("fecha_apertura", { ascending: false }),
     ]);
-    if (error) setError(error.message);
-    else setTrabajos(data || []);
+    if (res.error) setError(res.error.message);
+    else {
+      setTrabajos(res.data || []);
+      setTotalTrabajos(res.count || 0);
+    }
     if (errObras) setError(errObras.message);
     else setObras(obrasData || []);
     setLoading(false);
@@ -229,7 +235,8 @@ export default function TrabajosPage() {
 
   useEffect(() => {
     cargar();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paginaSegura, porPagina, filtroTipo, filtroEstado]);
 
   useEffect(() => {
     if (rol && !puedeAcceder) router.replace("/ingreso-egreso");
@@ -376,7 +383,13 @@ export default function TrabajosPage() {
 
   async function exportarExcel() {
     const XLSX = await import("xlsx");
-    const filas = trabajosFiltrados.map((t) => ({
+    // El Excel incluye todo el filtro, no solo la página que se está viendo.
+    const { data: todos, error: errExport } = await consultaFiltrada();
+    if (errExport) {
+      setError("No se pudo exportar: " + errExport.message);
+      return;
+    }
+    const filas = (todos || []).map((t) => ({
       "N°": nro(t.numero) || "",
       Fecha: new Date(t.fecha).toLocaleString("es-MX"),
       Tipo: t.tipo,
@@ -751,7 +764,7 @@ export default function TrabajosPage() {
                   </div>
                 </div>
               ))}
-            {!loading && trabajosFiltrados.length === 0 && <p className="text-center text-sm text-[#8A8578] py-8">Sin trabajos para este filtro</p>}
+            {!loading && trabajos.length === 0 && <p className="text-center text-sm text-[#8A8578] py-8">Sin trabajos para este filtro</p>}
           </div>
 
           <div className="hidden sm:block bg-white border border-line rounded-sm overflow-x-auto w-full">
@@ -833,7 +846,7 @@ export default function TrabajosPage() {
                     </td>
                   </tr>
                 ))}
-                {!loading && trabajosFiltrados.length === 0 && (
+                {!loading && trabajos.length === 0 && (
                   <tr><td colSpan={12} className="px-4 py-8 text-center text-sm text-[#8A8578]">Sin trabajos para este filtro</td></tr>
                 )}
               </tbody>
