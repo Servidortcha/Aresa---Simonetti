@@ -616,84 +616,141 @@ export default function FabricacionPage() {
       }
 
       const doc = new jsPDF();
+      const anchoPagina = doc.internal.pageSize.getWidth();
+      const TINTA = [28, 31, 28];
+      const GRIS = [138, 133, 120];
+      const CLARO = [234, 230, 219];
 
+      // Marca: solo un cuadrado naranja y el nombre en versalitas.
       doc.setFillColor(244, 121, 30);
-      doc.rect(0, 0, doc.internal.pageSize.getWidth(), 28, "F");
-      doc.setTextColor(255, 255, 255);
-      doc.setFontSize(16);
-      doc.setFont("helvetica", "bold");
-      doc.text("Resumen de Fabricación", 14, 12);
-      doc.setFontSize(11);
+      doc.rect(14, 11.4, 2.6, 2.6, "F");
       doc.setFont("helvetica", "normal");
-      doc.text(f.nombre, 14, 20);
+      doc.setFontSize(7.5);
+      doc.setTextColor(...GRIS);
+      doc.text("S I M O N E T T I   M O N T A J E S   I N D U S T R I A L E S", 19.5, 14);
 
-      doc.setTextColor(30, 30, 30);
-      let y = 40;
+      doc.setTextColor(...TINTA);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(19);
+      doc.text("Resumen de fabricación", 14, 26);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(11);
+      doc.setTextColor(85, 85, 78);
+      doc.text(doc.splitTextToSize(f.nombre, anchoPagina - 28), 14, 33);
+
+      doc.setDrawColor(...TINTA);
+      doc.setLineWidth(0.3);
+      doc.line(14, 39, anchoPagina - 14, 39);
+
+      let y = 47;
       const linea = (label, valor) => {
-        doc.setFont("helvetica", "bold");
-        doc.setFontSize(10);
-        doc.text(label, 14, y);
         doc.setFont("helvetica", "normal");
-        doc.text(String(valor ?? ""), 65, y);
+        doc.setFontSize(7.5);
+        doc.setTextColor(...GRIS);
+        doc.text(label.toUpperCase(), 14, y);
+        doc.setFontSize(10);
+        doc.setTextColor(...TINTA);
+        doc.text(String(valor ?? ""), 70, y);
         y += 6.5;
       };
-      linea("Cliente:", f.cliente || "—");
-      linea("Fecha apertura:", new Date(f.fecha_apertura).toLocaleString("es-MX"));
-      linea("Fecha cierre:", f.fecha_cierre ? new Date(f.fecha_cierre).toLocaleString("es-MX") : "—");
-      linea(`Hora hombre (${HORAS_POR_DIA} h/día):`, formatearHorasHombre(f.fecha_apertura, f.fecha_cierre));
-      linea("Tiempo transcurrido:", formatearTiempo(f.fecha_apertura, f.fecha_cierre));
-      linea("Total unidades usadas:", total);
-      if (avancePdf !== null) linea("Avance de la obra:", avancePdf + "%");
-      y += 2;
+      linea("Cliente", f.cliente || "—");
+      linea("Fecha apertura", new Date(f.fecha_apertura).toLocaleString("es-AR"));
+      linea("Fecha cierre", f.fecha_cierre ? new Date(f.fecha_cierre).toLocaleString("es-AR") : "—");
+      linea(`Hora hombre (${HORAS_POR_DIA} h/día)`, formatearHorasHombre(f.fecha_apertura, f.fecha_cierre));
+      linea("Tiempo transcurrido", formatearTiempo(f.fecha_apertura, f.fecha_cierre));
+      linea("Total unidades usadas", total);
+      if (avancePdf !== null) linea("Avance de la obra", avancePdf + "%");
+      y += 3;
 
       if (f.descripcion) {
-        doc.setFont("helvetica", "bold");
-        doc.setFontSize(10);
-        doc.text("Descripción:", 14, y);
-        y += 5;
         doc.setFont("helvetica", "normal");
+        doc.setFontSize(7.5);
+        doc.setTextColor(...GRIS);
+        doc.text("DESCRIPCIÓN", 14, y);
+        y += 5;
         doc.setFontSize(9.5);
-        const lineasDesc = doc.splitTextToSize(f.descripcion, 180);
+        doc.setTextColor(...TINTA);
+        const lineasDesc = doc.splitTextToSize(f.descripcion, anchoPagina - 28);
         doc.text(lineasDesc, 14, y);
-        y += lineasDesc.length * 5 + 4;
+        y += lineasDesc.length * 4.6 + 5;
       }
 
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(12);
-      doc.setTextColor(244, 121, 30);
-      doc.text("Insumos usados", 14, y + 4);
+      const tituloSeccion = (texto, posY) => {
+        doc.setFillColor(244, 121, 30);
+        doc.rect(14, posY - 2.7, 1.6, 3.4, "F");
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(10.5);
+        doc.setTextColor(...TINTA);
+        doc.text(texto, 18.5, posY);
+      };
+
+      // Tablas sin relleno: solo una línea fina debajo de cada fila.
+      const estiloTabla = {
+        theme: "plain",
+        styles: {
+          fontSize: 9,
+          textColor: TINTA,
+          cellPadding: { top: 2.4, bottom: 2.4, left: 0, right: 2 },
+          lineWidth: 0,
+        },
+        headStyles: {
+          fillColor: [255, 255, 255],
+          textColor: GRIS,
+          fontSize: 7.5,
+          fontStyle: "bold",
+          cellPadding: { top: 0, bottom: 2, left: 0, right: 2 },
+        },
+        margin: { left: 14, right: 14 },
+        didDrawCell: (data) => {
+          const esHead = data.section === "head";
+          doc.setDrawColor(...(esHead ? TINTA : CLARO));
+          doc.setLineWidth(esHead ? 0.25 : 0.1);
+          const yLinea = data.cell.y + data.cell.height;
+          doc.line(data.cell.x, yLinea, data.cell.x + data.cell.width, yLinea);
+        },
+      };
+
+      tituloSeccion("Insumos usados", y + 4);
       autoTable(doc, {
+        ...estiloTabla,
         startY: y + 8,
-        head: [["Insumo", "Unidad", "Cantidad"]],
+        head: [["INSUMO", "UNIDAD", "CANTIDAD"]],
         body: insumosF.length
           ? insumosF.map((i) => [i.nombre, i.unidad, String(i.cantidad)])
           : [["Sin insumos cargados", "", ""]],
-        styles: { fontSize: 9.5 },
-        headStyles: { fillColor: [60, 60, 60] },
-        theme: "striped",
-        margin: { left: 14, right: 14 },
+        columnStyles: { 2: { halign: "right" } },
       });
 
       if (estimadosF.length > 0) {
         const ultimoY = doc.lastAutoTable.finalY + 12;
-        doc.setFont("helvetica", "bold");
-        doc.setFontSize(12);
-        doc.setTextColor(244, 121, 30);
-        doc.text("Estimado de insumos a usar", 14, ultimoY);
+        tituloSeccion("Estimado de insumos a usar", ultimoY);
         autoTable(doc, {
+          ...estiloTabla,
           startY: ultimoY + 4,
-          head: [["Insumo", "Unidad", "Estimado", "Usado", "Avance"]],
+          head: [["INSUMO", "UNIDAD", "ESTIMADO", "USADO", "AVANCE"]],
           body: estimadosF.map((i) => {
             const eq = Number(i.cantidad);
             const us = usadosMap[i.insumo_id] || 0;
             const pct = eq > 0 ? Math.min(100, Math.round((us / eq) * 100)) : us > 0 ? 100 : 0;
             return [i.nombre, i.unidad, String(i.cantidad), String(us), pct + "%"];
           }),
-          styles: { fontSize: 9.5 },
-          headStyles: { fillColor: [60, 60, 60] },
-          theme: "striped",
-          margin: { left: 14, right: 14 },
+          columnStyles: { 2: { halign: "right" }, 3: { halign: "right" }, 4: { halign: "right" } },
         });
+      }
+
+      // Pie con numeración en todas las páginas.
+      const paginas = doc.getNumberOfPages();
+      for (let p = 1; p <= paginas; p++) {
+        doc.setPage(p);
+        const altoPagina = doc.internal.pageSize.getHeight();
+        doc.setDrawColor(...CLARO);
+        doc.setLineWidth(0.1);
+        doc.line(14, altoPagina - 16, anchoPagina - 14, altoPagina - 16);
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(7.5);
+        doc.setTextColor(168, 162, 146);
+        doc.text("Simonetti Montajes Industriales · Aresa", 14, altoPagina - 11);
+        doc.text(`${p} / ${paginas}`, anchoPagina - 14, altoPagina - 11, { align: "right" });
       }
 
       const nombreArchivo = `fabricacion-${f.nombre.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "obra"}.pdf`;

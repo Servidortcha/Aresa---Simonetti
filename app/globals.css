@@ -69,6 +69,18 @@ body {
   text-align: center;
 }
 
+/* Reportes: fila de totales y saltos de página prolijos */
+.print-card tfoot td {
+  border-top: 1px solid #1C1F1C;
+}
+.print-card tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.print-card thead {
+  display: table-header-group;
+}
+
 /* === Móvil === */
 @media (max-width: 767px) {
   /* Evita el zoom automático de iOS al enfocar inputs pequeños */
