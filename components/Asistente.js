@@ -107,6 +107,8 @@ export default function Asistente() {
   const [cargando, setCargando] = useState(false);
   const [disponible, setDisponible] = useState(null);
   const [sugerencias, setSugerencias] = useState([]);
+  const [diag, setDiag] = useState(null);
+  const [diagCargando, setDiagCargando] = useState(false);
 
   const finRef = useRef(null);
   const inputRef = useRef(null);
@@ -166,6 +168,29 @@ export default function Asistente() {
   function irA(ruta) {
     setAbierto(false);
     router.push(ruta);
+  }
+
+  async function probarConexion() {
+    setDiagCargando(true);
+    setDiag(null);
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const res = await fetch("/api/ai/asistente?diag=1", {
+        headers: { Authorization: `Bearer ${session?.access_token || ""}` },
+      });
+      const json = await res.json().catch(() => ({}));
+      if (json?.ok) {
+        setDiag(`Conectó con ${json.modelo} en ${(json.ms / 1000).toFixed(1)} s. Respuesta: «${json.respuesta}».`);
+      } else {
+        setDiag(`Falló${json?.ms ? ` en ${(json.ms / 1000).toFixed(1)} s` : ""}: ${json?.error || "sin detalle"}`);
+      }
+    } catch (err) {
+      setDiag("No se pudo hacer la prueba: " + err.message);
+    } finally {
+      setDiagCargando(false);
+    }
   }
 
   async function enviar(pregunta) {
@@ -335,6 +360,20 @@ export default function Asistente() {
 
             <div ref={finRef} />
           </div>
+
+          {mensajes.some((m) => m.error) && (
+            <div className="px-3 py-2 border-t border-line bg-[#F9F7F1]">
+              <button
+                type="button"
+                onClick={probarConexion}
+                disabled={diagCargando}
+                className="text-[11px] text-[#3B5166] hover:underline disabled:opacity-50"
+              >
+                {diagCargando ? "Probando conexión..." : "Probar conexión con la IA"}
+              </button>
+              {diag && <p className="text-[11px] text-[#6B6558] mt-1 break-words">{diag}</p>}
+            </div>
+          )}
 
           <form onSubmit={onSubmit} className="border-t border-line p-3 flex items-end gap-2 bg-card">
             <input

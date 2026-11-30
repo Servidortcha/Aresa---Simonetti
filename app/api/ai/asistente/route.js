@@ -108,6 +108,33 @@ export async function GET(request) {
   }
 
   const rol = auth.rol;
+
+  // /api/ai/asistente?diag=1 → ping real a Gemini para diagnosticar
+  // timeouts o problemas de modelo sin tener que mirar logs.
+  if (new URL(request.url).searchParams.get("diag") === "1") {
+    if (!process.env.GEMINI_API_KEY) {
+      return NextResponse.json({ ok: false, error: "Falta GEMINI_API_KEY en el servidor." });
+    }
+    const inicio = Date.now();
+    try {
+      const r = await llamarGeminiTexto({
+        prompt: "Respondé únicamente con la palabra: ok",
+        sistema: "Sos un bot de prueba de conectividad.",
+        config: { maxOutputTokens: 30 },
+        timeoutMs: 25000,
+        intentoMs: 12000,
+      });
+      return NextResponse.json({
+        ok: true,
+        modelo: r.modelo,
+        ms: Date.now() - inicio,
+        respuesta: r.texto.slice(0, 60),
+      });
+    } catch (err) {
+      return NextResponse.json({ ok: false, ms: Date.now() - inicio, error: err.message });
+    }
+  }
+
   const sugerencias = (SUGERENCIAS[rol] || SUGERENCIAS.default).slice(0, 4);
 
   return NextResponse.json({
