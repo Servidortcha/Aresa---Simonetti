@@ -523,11 +523,11 @@ export default function TrabajosPage() {
                         </label>
                         <label className="block">
                           <span className="block text-[10px] uppercase tracking-wide text-[#8A8578]">Largo mm</span>
-                          <input type="number" min="0" className={inputCls + " !py-1 !text-xs"} value={a.largo_mm} onChange={(e) => setArchivosActuales((prev) => prev.map((x, i) => (i === idx ? { ...x, largo_mm: e.target.value } : x)))} placeholder="mm" />
+                          <input type="number" min="0" step="0.01" inputMode="decimal" className={inputCls + " !py-1 !text-xs"} value={a.largo_mm} onChange={(e) => setArchivosActuales((prev) => prev.map((x, i) => (i === idx ? { ...x, largo_mm: e.target.value } : x)))} placeholder="mm" />
                         </label>
                         <label className="block">
                           <span className="block text-[10px] uppercase tracking-wide text-[#8A8578]">Ancho mm</span>
-                          <input type="number" min="0" className={inputCls + " !py-1 !text-xs"} value={a.ancho_mm} onChange={(e) => setArchivosActuales((prev) => prev.map((x, i) => (i === idx ? { ...x, ancho_mm: e.target.value } : x)))} placeholder="mm" />
+                          <input type="number" min="0" step="0.01" inputMode="decimal" className={inputCls + " !py-1 !text-xs"} value={a.ancho_mm} onChange={(e) => setArchivosActuales((prev) => prev.map((x, i) => (i === idx ? { ...x, ancho_mm: e.target.value } : x)))} placeholder="mm" />
                         </label>
                       </div>
                       {areaDeArchivo({ cantidad: a.cantidad, largo_mm: a.largo_mm || form.largo_mm, ancho_mm: a.ancho_mm || form.ancho_mm }, 0, 0) > 0 && (
@@ -564,11 +564,11 @@ export default function TrabajosPage() {
                         </label>
                         <label className="block">
                           <span className="block text-[10px] uppercase tracking-wide text-[#8A8578]">Largo mm</span>
-                          <input type="number" min="0" className={inputCls + " !py-1 !text-xs"} value={item.largo_mm} onChange={(e) => setArchivosSeleccionados((prev) => prev.map((x, i) => (i === idx ? { ...x, largo_mm: e.target.value } : x)))} placeholder="mm" />
+                          <input type="number" min="0" step="0.01" inputMode="decimal" className={inputCls + " !py-1 !text-xs"} value={item.largo_mm} onChange={(e) => setArchivosSeleccionados((prev) => prev.map((x, i) => (i === idx ? { ...x, largo_mm: e.target.value } : x)))} placeholder="mm" />
                         </label>
                         <label className="block">
                           <span className="block text-[10px] uppercase tracking-wide text-[#8A8578]">Ancho mm</span>
-                          <input type="number" min="0" className={inputCls + " !py-1 !text-xs"} value={item.ancho_mm} onChange={(e) => setArchivosSeleccionados((prev) => prev.map((x, i) => (i === idx ? { ...x, ancho_mm: e.target.value } : x)))} placeholder="mm" />
+                          <input type="number" min="0" step="0.01" inputMode="decimal" className={inputCls + " !py-1 !text-xs"} value={item.ancho_mm} onChange={(e) => setArchivosSeleccionados((prev) => prev.map((x, i) => (i === idx ? { ...x, ancho_mm: e.target.value } : x)))} placeholder="mm" />
                         </label>
                       </div>
                       {areaDeArchivo({ cantidad: item.cantidad, largo_mm: item.largo_mm || form.largo_mm, ancho_mm: item.ancho_mm || form.ancho_mm }, 0, 0) > 0 && (
