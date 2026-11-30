@@ -2,15 +2,16 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { Sparkles, X, ArrowUp, Loader2, RotateCcw } from "lucide-react";
+import { X, ArrowUp, Loader2, RotateCcw } from "lucide-react";
 import { supabase } from "../lib/supabaseClient";
 import { useAuth } from "../lib/AuthContext";
+import ColitoAvatar from "./ColitoAvatar";
 
 const RUTAS_CONOCIDAS =
   /^\/(panel|ingreso-egreso|stock|movimientos|stock-panol|cajas-acopio|trabajos|taller|fabricacion|partes-diarios|horas-quincenales|grua|precios|remitos|ordenes-compra|pagos|nesting|inglete|organigrama|ropa|admin\/usuarios|rrhh\/[a-z]+)$/;
 
 const BIENVENIDA =
-  "Hola. Soy Colito, el asistente del ERP. Preguntame cómo hacer algo y te explico los pasos. Por ejemplo: «¿cómo cargo un parte diario?».";
+  "Hola, soy Colito. Conozco el ERP de punta a punta: contame qué querés hacer y te explico los pasos. Por ejemplo: «¿cómo cargo un parte diario?».";
 
 function Enlace({ ruta, onIr }) {
   return (
@@ -224,11 +225,11 @@ export default function Asistente() {
         <button
           type="button"
           onClick={() => setAbierto(true)}
-          className="fixed bottom-5 right-5 z-40 flex items-center gap-2 bg-ink text-paper pl-3 pr-4 py-3 rounded-full shadow-lg hover:bg-[#333731] transition-colors"
+          className="fixed bottom-5 right-5 z-40 flex items-center gap-2 bg-ink text-paper pl-2.5 pr-4 py-2.5 rounded-full shadow-lg hover:bg-[#333731] transition-colors"
           title="Colito, asistente del ERP"
         >
-          <Sparkles size={17} color="#F4791E" />
-          <span className="hidden sm:inline text-sm font-medium">Ayuda</span>
+          <ColitoAvatar size={24} />
+          <span className="hidden sm:inline text-sm font-medium">Colito</span>
         </button>
       )}
 
@@ -240,10 +241,10 @@ export default function Asistente() {
         >
           <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-line">
             <div className="flex items-center gap-2 min-w-0">
-              <Sparkles size={16} color="#F4791E" className="shrink-0" />
+              <ColitoAvatar size={30} className="shrink-0" />
               <div className="min-w-0">
                 <p className="text-sm font-semibold leading-tight">Colito</p>
-                <p className="text-[11px] text-[#8A8578] leading-tight">Dudas sobre el ERP</p>
+                <p className="text-[11px] text-[#8A8578] leading-tight">Asistente del ERP</p>
               </div>
             </div>
             <div className="flex items-center gap-1">
@@ -274,9 +275,7 @@ export default function Asistente() {
 
           <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3 [scrollbar-width:thin]">
             <div className="flex gap-2">
-              <div className="shrink-0 w-6 h-6 rounded-full bg-[#F2EEE3] flex items-center justify-center">
-                <Sparkles size={12} color="#F4791E" />
-              </div>
+              <ColitoAvatar size={24} className="shrink-0" />
               <div className="bg-[#F2EEE3] rounded-sm rounded-tl-none px-3 py-2 text-[13px] text-[#3B3A36] max-w-[85%]">
                 <Cuerpo texto={BIENVENIDA} onIr={irA} />
               </div>
@@ -307,9 +306,7 @@ export default function Asistente() {
             {mensajes.map((m, i) => (
               <div key={i} className={`flex gap-2 ${m.rol === "usuario" ? "justify-end" : ""}`}>
                 {m.rol === "asistente" && (
-                  <div className="shrink-0 w-6 h-6 rounded-full bg-[#F2EEE3] flex items-center justify-center">
-                    <Sparkles size={12} color="#F4791E" />
-                  </div>
+                  <ColitoAvatar size={24} className="shrink-0" />
                 )}
                 <div
                   className={
@@ -329,9 +326,7 @@ export default function Asistente() {
 
             {cargando && (
               <div className="flex gap-2">
-                <div className="shrink-0 w-6 h-6 rounded-full bg-[#F2EEE3] flex items-center justify-center">
-                  <Sparkles size={12} color="#F4791E" />
-                </div>
+                <ColitoAvatar size={24} className="shrink-0" />
                 <div className="bg-[#F2EEE3] rounded-sm rounded-tl-none px-3 py-2.5 text-[13px] text-[#8A8578] flex items-center gap-1.5">
                   <Loader2 size={13} className="animate-spin" /> Pensando...
                 </div>
