@@ -90,6 +90,51 @@ function esc(s) {
   })[c]);
 }
 
+// --- Integración con el módulo Horas -----------------------------------
+function fmtMin(total) {
+  const min = Math.max(0, Math.round(Number(total) || 0));
+  return `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}`;
+}
+
+function normalizarNombre(s) {
+  return String(s || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-z0-9 ]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// La planilla puede tener "Apellido Nombre" o "Nombre Apellido", con o
+// sin segundo nombre: comparamos por tokens, en ambos órdenes.
+function nombresCoinciden(enPlanilla, apellido, nombre) {
+  const p = normalizarNombre(enPlanilla);
+  if (!p) return false;
+  const tokens = new Set(p.split(" "));
+  const clave = (txt) =>
+    normalizarNombre(txt)
+      .split(" ")
+      .filter((t) => t.length > 2);
+
+  const ap = clave(apellido);
+  const no = clave(nombre);
+  if (!ap.length && !no.length) return false;
+
+  const apellidoOk = ap.length > 0 && ap.every((t) => tokens.has(t));
+  const nombreOk = no.length > 0 && no.some((t) => tokens.has(t));
+  return apellidoOk && nombreOk;
+}
+
+function rangoPeriodo(tipo, mes, anio) {
+  if (tipo === "sac") return null;
+  const ultimo = new Date(anio, mes, 0).getDate();
+  const ini = tipo === "quincena1" ? 1 : 16;
+  const fin = tipo === "quincena1" ? 15 : ultimo;
+  const p = (n) => String(n).padStart(2, "0");
+  return { desde: `${anio}-${p(mes)}-${p(ini)}`, hasta: `${anio}-${p(mes)}-${p(fin)}` };
+}
+
 export default function LiquidacionPage() {
   return (
     <AdminGuard>
@@ -112,6 +157,9 @@ function LiquidacionPageInner() {
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
   const [mensajeOk, setMensajeOk] = useState("");
+  const [horasPeriodo, setHorasPeriodo] = useState(null);
+  const [cargandoHoras, setCargandoHoras] = useState(false);
+  const [valorHora, setValorHora] = useState("");
 
   useEffect(() => {
     cargarEmpleados();
@@ -173,6 +221,93 @@ function LiquidacionPageInner() {
 
     setDetalle(filas);
     setLoading(false);
+    cargarHoras(emp);
+  }
+
+  // Trae las horas ya cargadas en el módulo Horas para este empleado y
+  // esta quincena. No modifica ningún monto por sí solo.
+  async function cargarHoras(emp) {
+    setHorasPeriodo(null);
+    const rango = rangoPeriodo(tipo, mes, anio);
+    if (!rango || !emp) return;
+
+    setCargandoHoras(true);
+    const { data, error } = await supabase
+      .from("horas_quincenales")
+      .select("id, desde, hasta, columnas, detalle")
+      .eq("tipo", "quincenal")
+      .lte("desde", rango.hasta)
+      .gte("hasta", rango.desde);
+    setCargandoHoras(false);
+    if (error) return; // Si falla, la liquidación se puede hacer igual a mano.
+
+    let minutos = 0;
+    let dias = 0;
+    let filasEncontradas = 0;
+    const porFrente = {};
+
+    (data || []).forEach((planilla) => {
+      const cols = Array.isArray(planilla.columnas) ? planilla.columnas : [];
+      const personas = Array.isArray(planilla.detalle) ? planilla.detalle : [];
+
+      personas.forEach((p) => {
+        if (!nombresCoinciden(p.nombre, emp.apellido, emp.nombre)) return;
+        const valores = Array.isArray(p.valores) ? p.valores : Array.isArray(p.minutos) ? p.minutos : [];
+        filasEncontradas += 1;
+
+        cols.forEach((c, i) => {
+          const nombre = typeof c === "string" ? c : c.nombre;
+          const tipoCol =
+            typeof c === "string" ? (/d[ií]as/i.test(c) ? "dias" : "horas") : c.tipo === "dias" ? "dias" : "horas";
+          const v = Number(valores[i]) || 0;
+          if (tipoCol === "dias") {
+            dias += v;
+          } else {
+            minutos += v;
+            porFrente[nombre] = (porFrente[nombre] || 0) + v;
+          }
+        });
+      });
+    });
+
+    setHorasPeriodo({
+      minutos,
+      dias,
+      porFrente,
+      filas: filasEncontradas,
+      planillas: (data || []).length,
+    });
+  }
+
+  // Escribe las horas en los conceptos que tengan «hora» en el nombre.
+  // Si se cargó un valor hora, también calcula el monto.
+  function aplicarHoras() {
+    if (!horasPeriodo || horasPeriodo.minutos <= 0) return;
+
+    const hayConcepto = detalle.some((f) => /hora/i.test(f.concepto_nombre));
+    if (!hayConcepto) {
+      setError(
+        "No hay ningún concepto con «hora» en el nombre. Creá uno en Conceptos (por ejemplo «Horas trabajadas») y volvé a generar la liquidación."
+      );
+      return;
+    }
+
+    const horasDec = Math.round((horasPeriodo.minutos / 60) * 100) / 100;
+    const valor = Number(valorHora);
+
+    setDetalle((prev) =>
+      prev.map((f) =>
+        /hora/i.test(f.concepto_nombre)
+          ? {
+              ...f,
+              cantidad: horasDec,
+              monto: valor > 0 ? Math.round(horasDec * valor * 100) / 100 : f.monto,
+            }
+          : f
+      )
+    );
+    setError("");
+    setMensajeOk(`Se aplicaron ${fmtMin(horasPeriodo.minutos)} al recibo.`);
   }
 
   function actualizarFila(index, campo, valor) {
@@ -470,6 +605,73 @@ function LiquidacionPageInner() {
 
       {detalle.length > 0 && (
         <>
+          <div className="bg-white border rounded-lg p-4 md:p-5 mb-6 shadow-sm">
+            <div className="flex items-center justify-between gap-3 flex-wrap mb-2">
+              <h2 className="font-semibold" style={{ color: "#2E6F9E" }}>
+                Horas cargadas en la quincena
+              </h2>
+              <button
+                onClick={() => cargarHoras(empleadoActual)}
+                className="text-xs text-blue-700 hover:underline"
+              >
+                Actualizar
+              </button>
+            </div>
+
+            {cargandoHoras && <p className="text-sm text-gray-500">Buscando horas...</p>}
+
+            {!cargandoHoras && horasPeriodo && horasPeriodo.filas === 0 && (
+              <p className="text-sm text-gray-500">
+                No hay horas cargadas para este empleado en este período. Se cargan desde el módulo
+                Horas.
+              </p>
+            )}
+
+            {!cargandoHoras && horasPeriodo && horasPeriodo.filas > 0 && (
+              <>
+                <p className="text-sm mb-2">
+                  Total: <strong>{fmtMin(horasPeriodo.minutos)}</strong> (
+                  {(horasPeriodo.minutos / 60).toFixed(2)} h)
+                  {horasPeriodo.dias > 0 && ` · ${horasPeriodo.dias} días trabajados`}
+                  <span className="text-gray-500">
+                    {" "}
+                    · {horasPeriodo.filas} registro(s) en {horasPeriodo.planillas} planilla(s)
+                  </span>
+                </p>
+                <ul className="text-sm text-gray-600 mb-3">
+                  {Object.entries(horasPeriodo.porFrente).map(([nombre, min]) => (
+                    <li key={nombre}>
+                      {nombre}: <span className="font-mono">{fmtMin(min)}</span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="flex items-end gap-2 flex-wrap">
+                  <label className="text-xs text-gray-600">
+                    Valor hora ($, opcional)
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={valorHora}
+                      onChange={(e) => setValorHora(e.target.value)}
+                      className="block border rounded px-2 py-1 mt-1 w-32"
+                    />
+                  </label>
+                  <button
+                    onClick={aplicarHoras}
+                    className="bg-blue-900 text-white text-sm px-3 py-1.5 rounded"
+                  >
+                    Aplicar al recibo
+                  </button>
+                </div>
+                <p className="text-xs text-gray-500 mt-2">
+                  Carga las horas en el concepto que tenga «hora» en el nombre. Si ponés valor hora,
+                  también calcula el monto. Después lo podés editar a mano.
+                </p>
+              </>
+            )}
+          </div>
+
           <div className="bg-white border rounded-lg p-4 md:p-6 mb-6 shadow-sm overflow-x-auto">
             <h2 className="font-semibold mb-4" style={{ color: "#2E6F9E" }}>
               Detalle (editable antes de confirmar)
