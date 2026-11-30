@@ -10,7 +10,7 @@ const RUTAS_CONOCIDAS =
   /^\/(panel|ingreso-egreso|stock|movimientos|stock-panol|cajas-acopio|trabajos|taller|fabricacion|partes-diarios|horas-quincenales|grua|precios|remitos|ordenes-compra|pagos|nesting|inglete|organigrama|ropa|admin\/usuarios|rrhh\/[a-z]+)$/;
 
 const BIENVENIDA =
-  "Hola. Soy el asistente del ERP. Preguntame cómo hacer algo y te explico los pasos. Por ejemplo: «¿cómo cargo un parte diario?».";
+  "Hola. Soy Colito, el asistente del ERP. Preguntame cómo hacer algo y te explico los pasos. Por ejemplo: «¿cómo cargo un parte diario?».";
 
 function Enlace({ ruta, onIr }) {
   return (
@@ -225,7 +225,7 @@ export default function Asistente() {
           type="button"
           onClick={() => setAbierto(true)}
           className="fixed bottom-5 right-5 z-40 flex items-center gap-2 bg-ink text-paper pl-3 pr-4 py-3 rounded-full shadow-lg hover:bg-[#333731] transition-colors"
-          title="Asistente del ERP"
+          title="Colito, asistente del ERP"
         >
           <Sparkles size={17} color="#F4791E" />
           <span className="hidden sm:inline text-sm font-medium">Ayuda</span>
@@ -235,14 +235,14 @@ export default function Asistente() {
       {abierto && (
         <div
           role="dialog"
-          aria-label="Asistente del ERP"
+          aria-label="Colito, asistente del ERP"
           className="fixed bottom-0 right-0 sm:bottom-4 sm:right-4 z-40 w-full sm:w-[400px] h-[78vh] sm:h-[min(620px,calc(100vh-2rem))] bg-card border border-line sm:rounded-sm shadow-2xl flex flex-col overflow-hidden"
         >
           <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-line">
             <div className="flex items-center gap-2 min-w-0">
               <Sparkles size={16} color="#F4791E" className="shrink-0" />
               <div className="min-w-0">
-                <p className="text-sm font-semibold leading-tight">Asistente</p>
+                <p className="text-sm font-semibold leading-tight">Colito</p>
                 <p className="text-[11px] text-[#8A8578] leading-tight">Dudas sobre el ERP</p>
               </div>
             </div>
@@ -300,7 +300,7 @@ export default function Asistente() {
 
             {disponible === false && (
               <p className="text-[11px] text-[#8A8578] pl-8">
-                El asistente no está configurado o no tenés acceso. Podés seguir usando el ERP normalmente.
+                Colito no está configurado o no tenés acceso. Podés seguir usando el ERP normalmente.
               </p>
             )}
 
@@ -346,7 +346,7 @@ export default function Asistente() {
               ref={inputRef}
               value={texto}
               onChange={(e) => setTexto(e.target.value)}
-              placeholder={disponible === false ? "Asistente no disponible" : "Escribí tu duda..."}
+              placeholder={disponible === false ? "Colito no disponible" : "Escribí tu duda..."}
               disabled={cargando || disponible === false}
               maxLength={1200}
               className="flex-1 px-3 py-2 bg-white border border-line rounded-sm text-sm text-ink focus:outline-none focus:ring-2 focus:ring-green focus:border-transparent disabled:opacity-60"
