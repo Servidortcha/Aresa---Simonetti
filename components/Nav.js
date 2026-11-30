@@ -108,18 +108,18 @@ export default function Nav({ userEmail, rol }) {
   return (
     <>
       {/* Barra superior delgada, siempre visible */}
-      <div className="bg-ink text-paper px-4 py-2.5 flex items-center justify-between gap-3">
+      <div className="bg-ink text-paper px-4 py-2 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <button onClick={() => setOpen(true)} className="text-paper hover:opacity-80" aria-label="Abrir menú">
-            <Menu size={20} />
+          <button onClick={() => setOpen(true)} className="text-[#B8B2A2] hover:text-paper transition-colors" aria-label="Abrir menú">
+            <Menu size={18} />
           </button>
           <div className="flex items-center gap-1.5">
             <AresaMark />
-            <span style={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 600 }} className="text-sm">Aresa</span>
+            <span style={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 600 }} className="text-[13px] tracking-wide">Aresa</span>
           </div>
         </div>
-        <button onClick={handleLogout} className="text-[#B8B2A2] hover:text-paper" title="Cerrar sesión">
-          <LogOut size={17} />
+        <button onClick={handleLogout} className="text-[#6A6F76] hover:text-paper transition-colors" title="Cerrar sesión">
+          <LogOut size={16} />
         </button>
       </div>
 
@@ -131,63 +131,69 @@ export default function Nav({ userEmail, rol }) {
 
       {/* Menú desplegable */}
       <div
-        className={`fixed top-0 left-0 h-full w-64 max-w-[78vw] bg-ink text-paper z-50 flex flex-col px-5 py-5 transition-transform duration-200 ${
+        className={`fixed top-0 left-0 h-full w-60 max-w-[78vw] bg-ink text-paper z-50 flex flex-col px-4 py-4 transition-transform duration-200 ${
           open ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex items-center justify-between mb-5 px-1">
           <div className="flex items-center gap-1.5">
             <AresaMark />
-            <span style={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 600 }} className="text-base">Aresa</span>
+            <span style={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 600 }} className="text-sm tracking-wide">Aresa</span>
           </div>
-          <button onClick={() => setOpen(false)} className="text-[#B8B2A2] hover:text-paper" aria-label="Cerrar menú">
-            <X size={20} />
+          <button onClick={() => setOpen(false)} className="text-[#6A6F76] hover:text-paper transition-colors" aria-label="Cerrar menú">
+            <X size={18} />
           </button>
         </div>
 
-        <div className="flex flex-col gap-1 flex-1 overflow-y-auto">
+        <div className="flex flex-col flex-1 overflow-y-auto [scrollbar-width:thin]">
           {visibleGroups.map((g) => (
-            <div key={g.label} className="mb-1">
+            <div key={g.label} className="mb-2">
               <button
                 onClick={() => toggleGrupo(g.label)}
-                className="w-full flex items-center justify-between gap-2 px-3 pt-3 pb-1.5"
+                className="group w-full flex items-center justify-between gap-2 px-1 pb-1.5"
                 aria-expanded={!gruposCerrados.has(g.label)}
               >
-                <span className="text-[10px] uppercase tracking-[0.12em] text-[#6A6F76]">{g.label}</span>
+                <span className="text-[9px] uppercase tracking-[0.16em] text-[#5C625B] group-hover:text-[#8A8578] transition-colors">
+                  {g.label}
+                </span>
                 <ChevronDown
-                  size={14}
-                  className={`text-[#6A6F76] transition-transform duration-150 shrink-0 ${gruposCerrados.has(g.label) ? "-rotate-90" : ""}`}
+                  size={12}
+                  className={`text-[#4E544E] group-hover:text-[#8A8578] transition-all duration-150 shrink-0 ${
+                    gruposCerrados.has(g.label) ? "-rotate-90" : ""
+                  }`}
                 />
               </button>
               {!gruposCerrados.has(g.label) && (
-                <div className="flex flex-col gap-1">
-                  {g.items.map((t) => (
-                    <Link
-                      key={t.href}
-                      href={t.href}
-                      onClick={() => setOpen(false)}
-                      className="px-3 py-2.5 rounded-sm text-sm transition-colors"
-                      style={{
-                        backgroundColor: pathname === t.href ? "#F2EEE3" : "transparent",
-                        color: pathname === t.href ? "#1C1F1C" : "#B8B2A2",
-                        fontWeight: pathname === t.href ? 600 : 400,
-                      }}
-                    >
-                      {t.label}
-                    </Link>
-                  ))}
+                <div className="flex flex-col">
+                  {g.items.map((t) => {
+                    const activo = pathname === t.href;
+                    return (
+                      <Link
+                        key={t.href}
+                        href={t.href}
+                        onClick={() => setOpen(false)}
+                        className={`relative pl-3 pr-2 py-[7px] text-[13px] leading-tight border-l-2 transition-colors ${
+                          activo
+                            ? "border-[#F4791E] text-paper bg-white/[0.05]"
+                            : "border-transparent text-[#A8AD9F] hover:text-paper hover:bg-white/[0.03]"
+                        }`}
+                      >
+                        {t.label}
+                      </Link>
+                    );
+                  })}
                 </div>
               )}
             </div>
           ))}
         </div>
 
-        <div className="flex flex-col gap-2 pt-4 border-t border-[#3A3D38]">
-          {userEmail && <span className="text-xs text-[#8A8578] truncate">{userEmail}</span>}
-          <button onClick={handleLogout} className="flex items-center gap-1.5 px-3 py-2 rounded-sm text-[#B8B2A2] hover:text-paper hover:bg-[#333731] transition-colors text-sm">
-            <LogOut size={15} /> Cerrar sesión
+        <div className="flex flex-col gap-1.5 pt-3 mt-1 border-t border-white/[0.06]">
+          {userEmail && <span className="px-1 text-[11px] text-[#6A6F76] truncate">{userEmail}</span>}
+          <button onClick={handleLogout} className="flex items-center gap-1.5 px-1 py-1 text-[13px] text-[#8A8578] hover:text-paper transition-colors">
+            <LogOut size={14} /> Cerrar sesión
           </button>
-          <div className="flex items-center gap-1.5 text-[10px] text-[#6A6F76] pt-1">
+          <div className="flex items-center gap-1.5 text-[9px] text-[#4E544E] px-1 pt-0.5">
             <AresaMark />
             <span>Powered by Aresa</span>
           </div>
