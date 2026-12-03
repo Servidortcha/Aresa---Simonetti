@@ -106,6 +106,18 @@ export default function StockPage() {
   }, [rol, depositoSel]);
 
   useEffect(() => {
+    const canal = supabase
+      .channel("stock-insumos")
+      .on("postgres_changes", { event: "*", schema: "public", table: "insumos" }, () => {
+        loadInsumos();
+      })
+      .subscribe();
+    return () => {
+      supabase.removeChannel(canal);
+    };
+  }, [rol, depositoSel]);
+
+  useEffect(() => {
     if (rol && rol !== "admin" && rol !== "subadmin" && rol !== "taller_stock") router.replace("/ingreso-egreso");
   }, [rol, router]);
 

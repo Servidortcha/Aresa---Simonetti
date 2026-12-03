@@ -103,6 +103,23 @@ export default function IngresoEgresoPage() {
     load();
   }, []);
 
+  useEffect(() => {
+    async function load() {
+      const { data: i } = await supabase.from("insumos").select("*").order("nombre");
+      const visibles = rol === "admin" || rol === "subadmin" ? (i || []) : (i || []).filter((x) => x.deposito === "Principal");
+      setInsumos(visibles.filter((x) => x.activo !== false));
+    }
+    const canal = supabase
+      .channel("ingreso-insumos")
+      .on("postgres_changes", { event: "*", schema: "public", table: "insumos" }, () => {
+        load();
+      })
+      .subscribe();
+    return () => {
+      supabase.removeChannel(canal);
+    };
+  }, [rol]);
+
   function insumoDe(itemRef) {
     return insumos.find((i) => i.id === Number(itemRef.insumoId));
   }

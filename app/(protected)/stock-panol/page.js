@@ -131,6 +131,30 @@ export default function Stock2Page() {
   }, []);
 
   useEffect(() => {
+    const canal = supabase
+      .channel("panol-insumos")
+      .on("postgres_changes", { event: "*", schema: "public", table: "insumos" }, () => {
+        loadInsumos();
+      })
+      .subscribe();
+    return () => {
+      supabase.removeChannel(canal);
+    };
+  }, []);
+
+  useEffect(() => {
+    const canal = supabase
+      .channel("panol-ropa")
+      .on("postgres_changes", { event: "*", schema: "public", table: "ropa_entregas" }, () => {
+        cargarEntregas();
+      })
+      .subscribe();
+    return () => {
+      supabase.removeChannel(canal);
+    };
+  }, []);
+
+  useEffect(() => {
     if (rol && rol !== "admin" && rol !== "subadmin") router.replace("/ingreso-egreso");
   }, [rol, router]);
 

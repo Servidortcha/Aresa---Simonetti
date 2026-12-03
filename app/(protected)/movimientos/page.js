@@ -66,11 +66,23 @@ export default function MovimientosPage() {
     return q;
   }
 
-  const { filas, total, cargando, cargandoMas, error, cargarMas, hayMas } = useListaInfinita({
+  const { filas, total, cargando, cargandoMas, error, cargarMas, hayMas, recargar } = useListaInfinita({
     construirConsulta,
     porPagina: 50,
     dependencias: [queryDebounced, tipoFilter, depositoFilter, desde, hasta],
   });
+
+  useEffect(() => {
+    const canal = supabase
+      .channel("movimientos-realtime")
+      .on("postgres_changes", { event: "*", schema: "public", table: "movimientos" }, () => {
+        recargar();
+      })
+      .subscribe();
+    return () => {
+      supabase.removeChannel(canal);
+    };
+  }, [recargar]);
 
   const hayFiltros = query || tipoFilter !== "todos" || depositoFilter !== "todos" || desde || hasta;
 
