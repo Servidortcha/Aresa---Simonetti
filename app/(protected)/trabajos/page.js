@@ -239,6 +239,19 @@ export default function TrabajosPage() {
   }, [paginaSegura, porPagina, filtroTipo, filtroEstado]);
 
   useEffect(() => {
+    const canal = supabase
+      .channel("trabajos-realtime")
+      .on("postgres_changes", { event: "*", schema: "public", table: "trabajos" }, () => {
+        cargar();
+      })
+      .subscribe();
+    return () => {
+      supabase.removeChannel(canal);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paginaSegura, porPagina, filtroTipo, filtroEstado]);
+
+  useEffect(() => {
     if (rol && !puedeAcceder) router.replace("/ingreso-egreso");
   }, [rol, puedeAcceder, router]);
 
