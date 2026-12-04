@@ -7,7 +7,14 @@ import { useAuth } from "../../../lib/AuthContext";
 import { Hammer, Download, Paperclip, X, FileText, ClipboardList, Plus, Trash2, Pencil, Printer } from "lucide-react";
 import { DocPrint, DocGrid, DocNota } from "../../../components/DocPrint";
 
-const emptyForm = { cliente: "", cantidad: "", duracion_horas: "", cantidad_personas: "", descripcion_materiales: "" };
+const emptyForm = {
+  cliente: "",
+  cantidad: "",
+  duracion_horas: "",
+  cantidad_personas: "",
+  descripcion_trabajo: "",
+  descripcion_materiales: "",
+};
 
 const inputCls = "w-full px-3 py-2 bg-white border border-line rounded-sm text-sm text-ink focus:outline-none focus:ring-2 focus:ring-green focus:border-transparent";
 const textareaCls = inputCls + " resize-y min-h-[110px]";
@@ -23,6 +30,15 @@ function Field({ label, children }) {
       {children}
     </label>
   );
+}
+
+// Si falta la migración, Supabase tira un error en inglés poco claro.
+function mensajeGuardado(err) {
+  const msg = err?.message || String(err);
+  if (/descripcion_trabajo/i.test(msg)) {
+    return "Falta aplicar la migración 0046_taller_descripcion.sql en Supabase (SQL Editor) para poder guardar la descripción del trabajo.";
+  }
+  return msg;
 }
 
 export default function TallerPage() {
@@ -158,6 +174,7 @@ export default function TallerPage() {
       cantidad: r.cantidad != null ? String(r.cantidad) : "",
       duracion_horas: r.duracion_horas != null ? String(r.duracion_horas) : "",
       cantidad_personas: r.cantidad_personas != null ? String(r.cantidad_personas) : "",
+      descripcion_trabajo: r.descripcion_trabajo || "",
       descripcion_materiales: r.descripcion_materiales || "",
     });
     setArchivosSeleccionados([]);
@@ -206,6 +223,7 @@ export default function TallerPage() {
       cantidad: form.cantidad ? Number(form.cantidad) : null,
       duracion_horas: form.duracion_horas ? Number(form.duracion_horas) : null,
       cantidad_personas: form.cantidad_personas ? Number(form.cantidad_personas) : null,
+      descripcion_trabajo: form.descripcion_trabajo.trim() || null,
       descripcion_materiales: form.descripcion_materiales || null,
       archivos: archivosFinales.length > 0 ? archivosFinales : null,
     };
@@ -216,7 +234,7 @@ export default function TallerPage() {
       const { error } = await supabase.from("taller_trabajos").update(payload).eq("id", editandoId);
       setSubiendo(false);
       if (error) {
-        setError(error.message);
+        setError(mensajeGuardado(error));
         return;
       }
       trabajoId = editandoId;
@@ -236,7 +254,7 @@ export default function TallerPage() {
         .select("id");
       setSubiendo(false);
       if (error) {
-        setError(error.message);
+        setError(mensajeGuardado(error));
         return;
       }
       trabajoId = nuevo?.[0]?.id;
@@ -398,6 +416,7 @@ export default function TallerPage() {
       "N°": nro(r.numero) || "",
       Fecha: new Date(r.fecha).toLocaleString("es-MX"),
       Cliente: r.cliente || "",
+      "Descripción del trabajo": r.descripcion_trabajo || "",
       Cantidad: r.cantidad ?? "",
       "Duración (horas)": r.duracion_horas ?? "",
       Personas: r.cantidad_personas ?? "",
@@ -456,6 +475,15 @@ export default function TallerPage() {
               <input type="number" step="0.5" className={inputCls} value={form.duracion_horas} onChange={(e) => setForm({ ...form, duracion_horas: e.target.value })} />
             </Field>
           </div>
+
+          <Field label="Descripción del trabajo">
+            <textarea
+              className={textareaCls + " !min-h-[80px]"}
+              value={form.descripcion_trabajo}
+              onChange={(e) => setForm({ ...form, descripcion_trabajo: e.target.value })}
+              placeholder="Contá qué se hizo en este trabajo..."
+            />
+          </Field>
 
           <Field label="Descripción de materiales usados">
             <textarea
@@ -596,6 +624,9 @@ export default function TallerPage() {
                       <span className="inline-block text-xs font-medium px-2 py-0.5 rounded-sm bg-ink text-paper shrink-0">{nro(r.numero)}</span>
                     )}
                     <div className="font-medium leading-snug">{r.cliente || "Sin cliente"}</div>
+                    {r.descripcion_trabajo && (
+                      <p className="text-sm text-[#4A463D] mt-1 whitespace-pre-wrap">{r.descripcion_trabajo}</p>
+                    )}
                   </div>
                   <div className="text-xs text-[#6B6558] font-mono mt-0.5">{new Date(r.fecha).toLocaleString("es-MX", { dateStyle: "short", timeStyle: "short" })}</div>
                   <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm mt-2.5 pt-2.5 border-t border-[#EFEBE0]">
@@ -635,12 +666,13 @@ export default function TallerPage() {
           </div>
 
           <div className="hidden sm:block bg-white border border-line rounded-sm overflow-x-auto w-full">
-            <table className="w-full text-sm min-w-[1010px]">
+            <table className="w-full text-sm min-w-[1150px]">
               <thead>
                 <tr className="text-left text-xs uppercase text-[#6B6558] border-b border-line">
                   <th className="px-4 py-3 font-medium">N°</th>
                   <th className="px-4 py-3 font-medium">Fecha</th>
                   <th className="px-4 py-3 font-medium">Cliente</th>
+                  <th className="px-4 py-3 font-medium">Descripción</th>
                   <th className="px-4 py-3 font-medium">Cant.</th>
                   <th className="px-4 py-3 font-medium">Duración</th>
                   <th className="px-4 py-3 font-medium">Personas</th>
@@ -651,12 +683,25 @@ export default function TallerPage() {
                 </tr>
               </thead>
               <tbody>
-                {loading && <tr><td colSpan={10} className="px-4 py-8 text-center text-sm text-[#8A8578]">Cargando...</td></tr>}
+                {loading && <tr><td colSpan={11} className="px-4 py-8 text-center text-sm text-[#8A8578]">Cargando...</td></tr>}
                 {!loading && registros.map((r, idx) => (
                   <tr key={r.id} className={`${idx % 2 === 1 ? "bg-[#F7F4EC]" : ""} ${idx !== registros.length - 1 ? "border-b border-[#EFEBE0]" : ""}`}>
                     <td className="px-4 py-3 font-mono whitespace-nowrap">{r.numero != null ? nro(r.numero) : "—"}</td>
                     <td className="px-4 py-3 text-[#6B6558] font-mono whitespace-nowrap">{new Date(r.fecha).toLocaleString("es-MX", { dateStyle: "short", timeStyle: "short" })}</td>
                     <td className="px-4 py-3 text-[#4A463D] whitespace-nowrap">{r.cliente || "—"}</td>
+                    <td className="px-4 py-3 text-[#4A463D] max-w-[240px]">
+                      {r.descripcion_trabajo ? (
+                        <button
+                          onClick={() => setVerDetalle(r)}
+                          className="text-left text-[#3B5166] hover:underline line-clamp-2"
+                          title={r.descripcion_trabajo}
+                        >
+                          {r.descripcion_trabajo}
+                        </button>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
                     <td className="px-4 py-3 font-mono">{r.cantidad ?? "—"}</td>
                     <td className="px-4 py-3 font-mono whitespace-nowrap">{r.duracion_horas != null ? `${r.duracion_horas} h` : "—"}</td>
                     <td className="px-4 py-3 font-mono">{r.cantidad_personas ?? "—"}</td>
@@ -704,7 +749,7 @@ export default function TallerPage() {
                   </tr>
                 ))}
                 {!loading && registros.length === 0 && (
-                  <tr><td colSpan={10} className="px-4 py-8 text-center text-sm text-[#8A8578]">Aún no hay registros de Taller</td></tr>
+                  <tr><td colSpan={11} className="px-4 py-8 text-center text-sm text-[#8A8578]">Aún no hay registros de Taller</td></tr>
                 )}
               </tbody>
             </table>
@@ -717,8 +762,17 @@ export default function TallerPage() {
           <div className="bg-card w-full max-w-lg rounded-sm border border-line shadow-2xl p-5" onClick={(e) => e.stopPropagation()}>
             <h3 className="font-display text-xl font-semibold mb-1">{verDetalle.cliente || "Sin cliente"}</h3>
             <p className="text-xs text-[#8A8578] mb-4">{new Date(verDetalle.fecha).toLocaleString("es-MX")}</p>
+            {verDetalle.descripcion_trabajo && (
+              <div className="mb-4">
+                <p className="text-xs uppercase tracking-wide text-[#6B6558] mb-1">Descripción del trabajo</p>
+                <p className="text-sm text-[#4A463D] whitespace-pre-wrap">{verDetalle.descripcion_trabajo}</p>
+              </div>
+            )}
             {verDetalle.descripcion_materiales && (
-              <p className="text-sm text-[#4A463D] whitespace-pre-wrap mb-4">{verDetalle.descripcion_materiales}</p>
+              <div className="mb-4">
+                <p className="text-xs uppercase tracking-wide text-[#6B6558] mb-1">Materiales usados</p>
+                <p className="text-sm text-[#4A463D] whitespace-pre-wrap">{verDetalle.descripcion_materiales}</p>
+              </div>
             )}
             {error && <p className="text-sm text-red mb-3">Error: {error}</p>}
             {confirmacion && <p className="text-sm text-green mb-3">{confirmacion}</p>}
@@ -853,6 +907,7 @@ export default function TallerPage() {
               { label: "Registrado por", valor: tarjeta.usuario_email || "—" },
             ]}
           />
+          <DocNota label="Descripción del trabajo" texto={tarjeta.descripcion_trabajo} />
           <DocNota label="Materiales" texto={tarjeta.descripcion_materiales} />
           <div style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: 1, color: "#8A8578", marginBottom: 6 }}>
             Trabajos anexados
