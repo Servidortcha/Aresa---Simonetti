@@ -251,6 +251,32 @@ export default function PartesTallerPage() {
     setPersonal((prev) => prev.map((p, i) => (i === idx ? { ...p, [campo]: valor } : p)));
   }
 
+  async function borrarMensaje(m) {
+    const texto = (m.transcripcion || m.texto || "").slice(0, 80);
+    const confirma = window.confirm(
+      `¿Eliminar el mensaje de ${m.nombre || m.telefono}?\n\n${texto}\n\nSe borra también el adjunto si tiene. No se puede deshacer.`
+    );
+    if (!confirma) return;
+
+    setError(null);
+    try {
+      if (m.media?.path) {
+        const { error: errStorage } = await supabase.storage
+          .from("whatsapp-media")
+          .remove([m.media.path]);
+        if (errStorage) console.error("No se pudo borrar el adjunto:", errStorage.message);
+      }
+
+      const { error: err } = await supabase.from("whatsapp_mensajes").delete().eq("id", m.id);
+      if (err) throw err;
+
+      setMensajes((prev) => prev.filter((x) => x.id !== m.id));
+      aviso("Mensaje eliminado");
+    } catch (err) {
+      setError("No se pudo eliminar el mensaje: " + err.message);
+    }
+  }
+
   async function abrirAdjunto(a) {
     try {
       if (a?.url && !a?.path) {
@@ -499,10 +525,21 @@ export default function PartesTallerPage() {
               <li key={m.id} className="bg-[#F7F4EC] rounded-sm px-3 py-2 text-sm">
                 <div className="flex items-center justify-between gap-2 text-[11px] text-[#8A8578]">
                   <span className="font-medium text-[#4A463D]">{m.nombre || m.telefono}</span>
-                  <span className="shrink-0">
-                    {horaDe(m.fecha)}
-                    {m.tipo === "audio" ? " · audio" : m.tipo === "imagen" ? " · foto" : ""}
-                    {m.parte_id ? " · ya usado" : ""}
+                  <span className="flex items-center gap-2 shrink-0">
+                    <span>
+                      {horaDe(m.fecha)}
+                      {m.tipo === "audio" ? " · audio" : m.tipo === "imagen" ? " · foto" : ""}
+                      {m.parte_id ? " · ya usado" : ""}
+                    </span>
+                    {!soloLectura && (
+                      <button
+                        onClick={() => borrarMensaje(m)}
+                        className="text-[#8A8578] hover:text-red"
+                        title="Eliminar mensaje"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    )}
                   </span>
                 </div>
                 {(m.transcripcion || m.texto) && (

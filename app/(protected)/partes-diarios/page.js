@@ -863,6 +863,28 @@ export default function PartesDiariosPage() {
     }
   }
 
+  async function borrarMensajeWA(m) {
+    const confirma = window.confirm(
+      `¿Eliminar el mensaje de ${m.nombre || m.telefono}? Si tiene adjunto, también se borra.`
+    );
+    if (!confirma) return;
+
+    if (m.media?.path) {
+      await supabase.storage.from("whatsapp-media").remove([m.media.path]);
+    }
+    const { error: err } = await supabase.from("whatsapp_mensajes").delete().eq("id", m.id);
+    if (err) {
+      setWaError("No se pudo eliminar el mensaje: " + err.message);
+      return;
+    }
+    setWaMensajes((prev) => prev.filter((x) => x.id !== m.id));
+    setWaSeleccion((prev) => {
+      const nuevo = { ...prev };
+      delete nuevo[m.id];
+      return nuevo;
+    });
+  }
+
   function imprimir(parte) {
     setImprimirParte(parte);
     setImprimirConImagenes(true);
@@ -1460,13 +1482,27 @@ export default function PartesDiariosPage() {
                         <span className="min-w-0 flex-1">
                           <span className="flex items-center justify-between gap-2 text-[11px] text-[#8A8578]">
                             <span className="font-medium text-[#4A463D]">{m.nombre || m.telefono}</span>
-                            <span className="shrink-0">
-                              {new Date(m.fecha).toLocaleTimeString("es-AR", {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                                timeZone: "America/Argentina/Cordoba",
-                              })}
-                              {m.tipo === "audio" ? " · audio" : m.tipo === "imagen" ? " · foto" : ""}
+                            <span className="flex items-center gap-2 shrink-0">
+                              <span>
+                                {new Date(m.fecha).toLocaleTimeString("es-AR", {
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                  timeZone: "America/Argentina/Cordoba",
+                                })}
+                                {m.tipo === "audio" ? " · audio" : m.tipo === "imagen" ? " · foto" : ""}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  borrarMensajeWA(m);
+                                }}
+                                className="text-[#8A8578] hover:text-red"
+                                title="Eliminar mensaje"
+                              >
+                                <Trash2 size={13} />
+                              </button>
                             </span>
                           </span>
                           {(m.transcripcion || m.texto) && (
