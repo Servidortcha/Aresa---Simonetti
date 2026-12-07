@@ -8,9 +8,12 @@ No hace falta grupo de WhatsApp ni API no oficial: es la **Cloud API oficial de 
 
 ## 1. Base de datos
 
-Supabase → SQL Editor → pegar y ejecutar `supabase/migrations/0047_partes_taller_whatsapp.sql`.
+Supabase → SQL Editor → pegar y ejecutar, en este orden:
 
-Crea `partes_taller`, `whatsapp_mensajes` y el bucket privado `whatsapp-media`.
+1. `supabase/migrations/0047_partes_taller_whatsapp.sql`
+2. `supabase/migrations/0048_whatsapp_eventos.sql` (bitácora técnica del webhook)
+
+Crea `partes_taller`, `whatsapp_mensajes`, `whatsapp_eventos` y el bucket privado `whatsapp-media`.
 
 ## 2. Variables de entorno (Vercel → Settings → Environment Variables)
 
@@ -45,6 +48,20 @@ Después de cargar las variables, **redeploy**.
    - En **Webhook fields**, suscribite a **`messages`**.
 6. Para salir a producción, verificá el negocio en Meta y cambiá la app a modo *Live*.
 
+7. **Suscribir la app a la cuenta de WhatsApp Business (paso clave).**
+   Configurar el webhook **no alcanza**: la cuenta de WhatsApp Business tiene que
+   quedar suscripta a la app. Sin esto, el botón *Probar* funciona pero **los
+   mensajes reales no llegan**.
+   - Abrí <https://developers.facebook.com/tools/explorer/>.
+   - Elegí la app, pegá el token permanente y usá la ruta
+     `{WHATSAPP_BUSINESS_ACCOUNT_ID}/subscribed_apps` (en nuestro caso,
+     `2419447275460739/subscribed_apps`).
+   - Con **GET** se listan las apps suscriptas. Si solo aparece
+     `WA DevX Webhook Events 1P App` (la app interna de Meta para las pruebas),
+     falta la nuestra.
+   - Con **POST** a esa misma ruta se suscribe la app: responde `{"success": true}`.
+   - Repetí el **GET** para confirmar que ahora figuran las dos.
+
 ## 4. Uso diario
 
 1. Los encargados mandan al número de la empresa lo que se hizo, por texto o audio.
@@ -64,3 +81,22 @@ La carga manual (**Nuevo parte**) funciona siempre, aunque WhatsApp o la IA fall
 - El webhook guarda audios y fotos en Supabase Storage (bucket privado).
 - La transcripción de audios usa Gemini: si está saturada, el mensaje queda guardado
   igual, solo sin transcripción.
+
+## 6. Diagnóstico
+
+El webhook deja una **bitácora propia** en la tabla `whatsapp_eventos`
+(tipo, resumen y detalle), así no hace falta depender de los logs de Vercel.
+
+| Síntoma | Causa y solución |
+| --- | --- |
+| La verificación del webhook falla en Meta | `WHATSAPP_VERIFY_TOKEN` no coincide o falta redeploy. Probar a mano: `.../api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=TOKEN&hub.challenge=123` tiene que devolver `123`. |
+| `firma_invalida` en la bitácora | `WHATSAPP_APP_SECRET` no coincide con el de *Configuración de la app → Básica*. |
+| El botón *Probar* llega pero los mensajes reales no | Falta suscribir la app a la WABA: paso 3.7 (`subscribed_apps`). |
+| La app está *sin publicar* | Solo llegan webhooks de prueba. Hay que publicarla en **Publicar**. |
+| Pide URL de política de privacidad | Ya existe una página pública: `https://inventario-erp-eight.vercel.app/privacidad`. |
+| `Falta SUPABASE_SERVICE_ROLE_KEY` | Cargar la clave `sb_secret_...` de Supabase en Vercel y redeploy. |
+| `relation "whatsapp_mensajes" does not exist` | Falta ejecutar la migración `0047`. |
+| Llega el texto pero el audio no tiene transcripción | Revisar `WHATSAPP_TOKEN` (descarga de medios) y `GEMINI_API_KEY`. El mensaje queda guardado igual. |
+
+La bitácora se puede vaciar desde Supabase cuando crece demasiado; solo admin/subadmin
+pueden leerla y borrarla.
