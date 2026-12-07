@@ -72,6 +72,20 @@ Después de cargar las variables, **redeploy**.
 
 La carga manual (**Nuevo parte**) funciona siempre, aunque WhatsApp o la IA fallen.
 
+### Partes de otros frentes (sucursales), con fotos
+
+En **Producción → Partes diarios** hay un botón **Importar WhatsApp** (admin/subadmin):
+
+1. Elegís la **fecha** y el **frente** al que pertenece el parte.
+2. Marcás los mensajes de ese encargado (vienen con nombre, hora, texto o audio
+   transcrito y las fotos que mandó).
+3. **Armar parte con IA** precarga el formulario de siempre: tareas, novedades,
+   horas por persona y **las fotos como adjuntos del parte**.
+4. Revisás y guardás. Los adjuntos se copian al bucket `partes-diarios`, así se
+   ven en el historial y salen en la impresión como cualquier otro parte.
+
+La ruta es `POST /api/ai/parte-frente` con `{ fecha, frente_id, mensajes: [ids] }`.
+
 ## 5. Costos y límites
 
 - Los mensajes que **inicia el usuario** (el encargado escribe primero) entran como

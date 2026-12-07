@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../../lib/supabaseClient";
 import { useAuth } from "../../../lib/AuthContext";
-import { ClipboardList, Plus, X, Pencil, Trash2, Paperclip, FileText, Printer, ShieldCheck, ChevronDown, Mic, Square, Sparkles, Loader2, Check } from "lucide-react";
+import { ClipboardList, Plus, X, Pencil, Trash2, Paperclip, FileText, Printer, ShieldCheck, ChevronDown, Mic, Square, Sparkles, Loader2, Check, MessageSquare } from "lucide-react";
 import { DocPrint, DocGrid, DocTabla, DocFila, DocNota } from "../../../components/DocPrint";
 import { useBorrador } from "../../../lib/useBorrador";
 import { useListaInfinita } from "../../../lib/useListaInfinita";
@@ -734,6 +734,134 @@ export default function PartesDiariosPage() {
     return map;
   }, [accesos]);
 
+  // Importar mensajes de WhatsApp a un parte de cualquier frente,
+  // con las fotos que mandaron los encargados.
+  const [waAbierto, setWaAbierto] = useState(false);
+  const [waFecha, setWaFecha] = useState(todayISO());
+  const [waFrente, setWaFrente] = useState("");
+  const [waMensajes, setWaMensajes] = useState([]);
+  const [waCargando, setWaCargando] = useState(false);
+  const [waSeleccion, setWaSeleccion] = useState({});
+  const [waArmando, setWaArmando] = useState(false);
+  const [waError, setWaError] = useState(null);
+  const [waFotos, setWaFotos] = useState({});
+
+  async function cargarMensajesWA(dia) {
+    setWaCargando(true);
+    setWaError(null);
+    const { data, error: err } = await supabase
+      .from("whatsapp_mensajes")
+      .select("id, telefono, nombre, tipo, texto, transcripcion, fecha, media")
+      .eq("dia", dia)
+      .order("fecha", { ascending: true })
+      .limit(100);
+
+    if (err) {
+      setWaCargando(false);
+      setWaMensajes([]);
+      setWaError("No se pudieron leer los mensajes: " + err.message);
+      return;
+    }
+
+    const lista = data || [];
+    setWaMensajes(lista);
+    const sel = {};
+    lista.forEach((m) => {
+      sel[m.id] = true;
+    });
+    setWaSeleccion(sel);
+
+    // Las fotos están en un bucket privado: se abren con URL firmada.
+    const fotos = {};
+    for (const m of lista) {
+      if (m.media?.path && String(m.media.mime || "").startsWith("image/")) {
+        const { data: firmada } = await supabase.storage
+          .from("whatsapp-media")
+          .createSignedUrl(m.media.path, 3600);
+        if (firmada?.signedUrl) fotos[m.id] = firmada.signedUrl;
+      }
+    }
+    setWaFotos(fotos);
+    setWaCargando(false);
+  }
+
+  async function abrirWhatsApp() {
+    if (frentesVisibles.length === 0) {
+      setError("No hay frentes cargados para asignar el parte.");
+      return;
+    }
+    setWaFrente((prev) => prev || frentesVisibles[0].id);
+    setWaAbierto(true);
+    setWaError(null);
+    await cargarMensajesWA(waFecha);
+  }
+
+  function cambiarDiaWA(dia) {
+    setWaFecha(dia);
+    cargarMensajesWA(dia);
+  }
+
+  async function armarParteWA() {
+    const ids = Object.keys(waSeleccion).filter((id) => waSeleccion[id]);
+    if (!ids.length) {
+      setWaError("Marcá al menos un mensaje de WhatsApp.");
+      return;
+    }
+    setWaArmando(true);
+    setWaError(null);
+    try {
+      const {
+        data: { session: sesion },
+      } = await supabase.auth.getSession();
+      if (!sesion?.access_token) throw new Error("Tu sesión venció. Volvé a iniciar sesión.");
+
+      const res = await fetch("/api/ai/parte-frente", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${sesion.access_token}` },
+        body: JSON.stringify({ fecha: waFecha, frente_id: waFrente, mensajes: ids }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "No se pudo armar el parte.");
+
+      // Se precarga el formulario de siempre: la IA propone y el usuario confirma.
+      setEditing(null);
+      setFrenteId(waFrente);
+      setFecha(waFecha);
+      setTareas(json?.datos?.tareas || "");
+      setNovedades(json?.datos?.novedades || "");
+
+      const base = horasIniciales(waFrente);
+      const detectadas = json?.datos?.horas || [];
+      if (detectadas.length) {
+        const mapa = {};
+        base.forEach((h) => {
+          mapa[h.nombre] = h;
+        });
+        detectadas.forEach((h) => {
+          mapa[h.nombre] = { nombre: h.nombre, horas: String(h.horas) };
+        });
+        setHoras(Object.values(mapa));
+      } else {
+        setHoras(base);
+      }
+
+      setArchivosSeleccionados([]);
+      setArchivosActuales(Array.isArray(json?.archivos) ? json.archivos : []);
+      detenerGrabacion(true);
+      limpiarAudio();
+      setWaAbierto(false);
+      setShowForm(true);
+      setConfirmacion(
+        `Borrador armado con ${json.usados} mensaje(s) y ${(json.archivos || []).length} adjunto(s). Revisalo antes de guardar.`
+      );
+      setTimeout(() => setConfirmacion(null), 5000);
+    } catch (err) {
+      setWaError(err.message);
+    } finally {
+      setWaArmando(false);
+    }
+  }
+
   function imprimir(parte) {
     setImprimirParte(parte);
     setImprimirConImagenes(true);
@@ -757,11 +885,21 @@ export default function PartesDiariosPage() {
             <p className="text-sm text-[#6B6558] mt-0.5">{esGestion ? "Todos los frentes" : esSupervision ? "Frentes asignados" : "Tu frente"}</p>
           </div>
         </div>
-        {!soloLectura && (
-          <button onClick={abrirNuevo} className="flex items-center gap-1.5 bg-ink text-paper px-4 py-2 rounded-sm text-sm font-medium hover:bg-[#333731] transition-colors">
-            <Plus size={16} /> Nuevo parte
-          </button>
-        )}
+        <div className="flex items-center gap-2 flex-wrap">
+          {esGestion && (
+            <button
+              onClick={abrirWhatsApp}
+              className="flex items-center gap-1.5 bg-white border border-line text-ink px-4 py-2 rounded-sm text-sm font-medium hover:bg-[#F2EEE3] transition-colors"
+            >
+              <MessageSquare size={16} /> Importar WhatsApp
+            </button>
+          )}
+          {!soloLectura && (
+            <button onClick={abrirNuevo} className="flex items-center gap-1.5 bg-ink text-paper px-4 py-2 rounded-sm text-sm font-medium hover:bg-[#333731] transition-colors">
+              <Plus size={16} /> Nuevo parte
+            </button>
+          )}
+        </div>
       </div>
 
       {error && <p className="text-sm text-red mb-4">Error: {error}</p>}
@@ -1251,6 +1389,124 @@ export default function PartesDiariosPage() {
               <button onClick={() => borrar(confirmarBorrar)} className="flex-1 py-2 rounded-sm text-sm font-medium bg-red text-white hover:opacity-90">
                 Eliminar
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {waAbierto && (
+        <div className="fixed inset-0 bg-black/50 flex items-start justify-center z-50 p-4 overflow-y-auto">
+          <div className="bg-card w-full max-w-2xl rounded-sm border border-line shadow-2xl my-4">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-line">
+              <h3 className="font-display text-xl font-semibold">Importar desde WhatsApp</h3>
+              <button onClick={() => setWaAbierto(false)}>
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-5">
+              <p className="text-xs text-[#6B6558] mb-4">
+                Elegí la fecha y el frente, marcá los mensajes del encargado y la IA arma el borrador del parte
+                con las fotos incluidas. Después lo revisás y lo guardás como siempre.
+              </p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+                <Field label="Fecha de los mensajes">
+                  <input
+                    type="date"
+                    className={inputCls}
+                    value={waFecha}
+                    onChange={(e) => cambiarDiaWA(e.target.value)}
+                  />
+                </Field>
+                <Field label="Frente al que pertenece el parte">
+                  <select className={inputCls} value={waFrente} onChange={(e) => setWaFrente(e.target.value)}>
+                    {frentesVisibles.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.nombre}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
+
+              {waCargando ? (
+                <p className="flex items-center gap-1.5 text-sm text-[#8A8578] py-4">
+                  <Loader2 size={15} className="animate-spin" /> Buscando mensajes...
+                </p>
+              ) : waMensajes.length === 0 ? (
+                <p className="text-sm text-[#8A8578] py-3">
+                  No llegaron mensajes de WhatsApp en esa fecha. Los encargados tienen que escribir al número de
+                  la empresa.
+                </p>
+              ) : (
+                <ul className="space-y-1.5 max-h-72 overflow-y-auto pr-1 mb-3">
+                  {waMensajes.map((m) => (
+                    <li key={m.id} className="bg-[#F7F4EC] rounded-sm px-3 py-2">
+                      <label className="flex items-start gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          className="mt-1 shrink-0"
+                          checked={Boolean(waSeleccion[m.id])}
+                          onChange={(e) =>
+                            setWaSeleccion((prev) => ({ ...prev, [m.id]: e.target.checked }))
+                          }
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-center justify-between gap-2 text-[11px] text-[#8A8578]">
+                            <span className="font-medium text-[#4A463D]">{m.nombre || m.telefono}</span>
+                            <span className="shrink-0">
+                              {new Date(m.fecha).toLocaleTimeString("es-AR", {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                                timeZone: "America/Argentina/Cordoba",
+                              })}
+                              {m.tipo === "audio" ? " · audio" : m.tipo === "imagen" ? " · foto" : ""}
+                            </span>
+                          </span>
+                          {(m.transcripcion || m.texto) && (
+                            <span className="block text-sm text-[#4A463D] mt-0.5 whitespace-pre-wrap">
+                              {m.transcripcion || m.texto}
+                            </span>
+                          )}
+                          {waFotos[m.id] && (
+                            <img
+                              src={waFotos[m.id]}
+                              alt="Foto del parte"
+                              className="mt-2 max-h-32 rounded-sm border border-line"
+                            />
+                          )}
+                          {m.media?.path && !waFotos[m.id] && (
+                            <span className="block text-xs text-[#3B5166] mt-1">
+                              <Paperclip size={11} className="inline mr-1" />
+                              {m.media.name || "Adjunto"}
+                            </span>
+                          )}
+                        </span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {waError && <p className="text-sm text-red mb-3">{waError}</p>}
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#EFEBE0]">
+                <button
+                  onClick={() => setWaAbierto(false)}
+                  className="px-4 py-2 border border-line rounded-sm text-sm hover:bg-[#F2EEE3]"
+                >
+                  Cancelar
+                </button>
+                <button
+                  onClick={armarParteWA}
+                  disabled={waArmando || waCargando || waMensajes.length === 0}
+                  className="flex items-center gap-1.5 px-4 py-2 bg-ink text-paper rounded-sm text-sm font-medium hover:bg-[#333731] disabled:opacity-60"
+                >
+                  {waArmando ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
+                  {waArmando ? "Armando parte..." : "Armar parte con IA"}
+                </button>
+              </div>
             </div>
           </div>
         </div>
