@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin, diaArgentina } from "../../../../lib/supabaseAdmin";
 import { verificarFirma, bajarMedia, enviarTexto } from "../../../../lib/whatsapp/meta";
-import { llamarGeminiTexto } from "../../../../lib/ai/gemini";
+import { transcribirAudio } from "../../../../lib/whatsapp/transcribir";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -179,17 +179,9 @@ export async function POST(request) {
         // trabaja con texto al armar el parte del día.
         if (tipo === "audio" && process.env.GEMINI_API_KEY) {
           try {
-            const { texto } = await llamarGeminiTexto({
-              base64: buffer.toString("base64"),
-              mime: mimeBase,
-              prompt:
-                "Transcribí este audio de WhatsApp en español, tal cual se escucha. " +
-                "Es un mensaje de un encargado de taller contando qué se hizo en el día. " +
-                "Devolvé solo la transcripción, sin comentarios. Si no se entiende, escribí \"(audio ininteligible)\".",
-              timeoutMs: 25000,
-              intentoMs: 20000,
-            });
-            registro.transcripcion = texto.trim().slice(0, 4000) || null;
+            // Si no se entiende, queda sin transcripción: el audio se
+            // conserva y se puede reintentar desde el buzón.
+            registro.transcripcion = await transcribirAudio(buffer, mimeBase);
           } catch (err) {
             console.error("No se pudo transcribir el audio:", err.message);
           }

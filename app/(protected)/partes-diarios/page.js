@@ -8,6 +8,7 @@ import { ClipboardList, Plus, X, Pencil, Trash2, Paperclip, FileText, Printer, S
 import { DocPrint, DocGrid, DocTabla, DocFila, DocNota } from "../../../components/DocPrint";
 import { useBorrador } from "../../../lib/useBorrador";
 import { useListaInfinita } from "../../../lib/useListaInfinita";
+import { agruparMensajes } from "../../../lib/agruparWhatsapp";
 
 const inputCls = "w-full px-3 py-2 bg-white border border-line rounded-sm text-sm text-ink focus:outline-none focus:ring-2 focus:ring-green focus:border-transparent";
 const textareaCls = inputCls + " resize-y min-h-[90px]";
@@ -767,8 +768,8 @@ export default function PartesDiariosPage() {
     const lista = data || [];
     setWaMensajes(lista);
     const sel = {};
-    lista.forEach((m) => {
-      sel[m.id] = true;
+    agruparMensajes(lista).forEach((g) => {
+      sel[g.id] = true;
     });
     setWaSeleccion(sel);
 
@@ -802,8 +803,10 @@ export default function PartesDiariosPage() {
     cargarMensajesWA(dia);
   }
 
+  const waGrupos = useMemo(() => agruparMensajes(waMensajes), [waMensajes]);
+
   async function armarParteWA() {
-    const ids = Object.keys(waSeleccion).filter((id) => waSeleccion[id]);
+    const ids = waGrupos.filter((g) => waSeleccion[g.id]).flatMap((g) => g.ids);
     if (!ids.length) {
       setWaError("Marcá al menos un mensaje de WhatsApp.");
       return;
@@ -863,24 +866,24 @@ export default function PartesDiariosPage() {
     }
   }
 
-  async function borrarMensajeWA(m) {
+  async function borrarGrupoWA(grupo) {
     const confirma = window.confirm(
-      `¿Eliminar el mensaje de ${m.nombre || m.telefono}? Si tiene adjunto, también se borra.`
+      `¿Eliminar ${grupo.mensajes.length > 1 ? `estos ${grupo.mensajes.length} mensajes` : "este mensaje"} de ${grupo.nombre || grupo.telefono}? Si tienen adjuntos, también se borran.`
     );
     if (!confirma) return;
 
-    if (m.media?.path) {
-      await supabase.storage.from("whatsapp-media").remove([m.media.path]);
-    }
-    const { error: err } = await supabase.from("whatsapp_mensajes").delete().eq("id", m.id);
+    const paths = grupo.medias.map((m) => m.path).filter(Boolean);
+    if (paths.length) await supabase.storage.from("whatsapp-media").remove(paths);
+
+    const { error: err } = await supabase.from("whatsapp_mensajes").delete().in("id", grupo.ids);
     if (err) {
-      setWaError("No se pudo eliminar el mensaje: " + err.message);
+      setWaError("No se pudo eliminar: " + err.message);
       return;
     }
-    setWaMensajes((prev) => prev.filter((x) => x.id !== m.id));
+    setWaMensajes((prev) => prev.filter((x) => !grupo.ids.includes(x.id)));
     setWaSeleccion((prev) => {
       const nuevo = { ...prev };
-      delete nuevo[m.id];
+      delete nuevo[grupo.id];
       return nuevo;
     });
   }
@@ -1468,59 +1471,68 @@ export default function PartesDiariosPage() {
                 </p>
               ) : (
                 <ul className="space-y-1.5 max-h-72 overflow-y-auto pr-1 mb-3">
-                  {waMensajes.map((m) => (
-                    <li key={m.id} className="bg-[#F7F4EC] rounded-sm px-3 py-2">
+                  {waGrupos.map((g) => (
+                    <li key={g.id} className="bg-[#F7F4EC] rounded-sm px-3 py-2">
                       <label className="flex items-start gap-2 cursor-pointer">
                         <input
                           type="checkbox"
                           className="mt-1 shrink-0"
-                          checked={Boolean(waSeleccion[m.id])}
+                          checked={Boolean(waSeleccion[g.id])}
                           onChange={(e) =>
-                            setWaSeleccion((prev) => ({ ...prev, [m.id]: e.target.checked }))
+                            setWaSeleccion((prev) => ({ ...prev, [g.id]: e.target.checked }))
                           }
                         />
                         <span className="min-w-0 flex-1">
                           <span className="flex items-center justify-between gap-2 text-[11px] text-[#8A8578]">
-                            <span className="font-medium text-[#4A463D]">{m.nombre || m.telefono}</span>
+                            <span className="font-medium text-[#4A463D]">{g.nombre || g.telefono}</span>
                             <span className="flex items-center gap-2 shrink-0">
                               <span>
-                                {new Date(m.fecha).toLocaleTimeString("es-AR", {
+                                {new Date(g.fecha).toLocaleTimeString("es-AR", {
                                   hour: "2-digit",
                                   minute: "2-digit",
                                   timeZone: "America/Argentina/Cordoba",
                                 })}
-                                {m.tipo === "audio" ? " · audio" : m.tipo === "imagen" ? " · foto" : ""}
+                                {g.mensajes.length > 1 ? ` · ${g.mensajes.length} juntos` : ""}
+                                {g.cantidadFotos > 0 ? ` · ${g.cantidadFotos} foto(s)` : ""}
                               </span>
                               <button
                                 type="button"
                                 onClick={(e) => {
                                   e.preventDefault();
                                   e.stopPropagation();
-                                  borrarMensajeWA(m);
+                                  borrarGrupoWA(g);
                                 }}
                                 className="text-[#8A8578] hover:text-red"
-                                title="Eliminar mensaje"
+                                title="Eliminar reporte"
                               >
                                 <Trash2 size={13} />
                               </button>
                             </span>
                           </span>
-                          {(m.transcripcion || m.texto) && (
-                            <span className="block text-sm text-[#4A463D] mt-0.5 whitespace-pre-wrap">
-                              {m.transcripcion || m.texto}
+
+                          {g.textos.map((t, i) => (
+                            <span key={i} className="block text-sm text-[#4A463D] mt-0.5 whitespace-pre-wrap">
+                              {t}
                             </span>
-                          )}
-                          {waFotos[m.id] && (
-                            <img
-                              src={waFotos[m.id]}
-                              alt="Foto del parte"
-                              className="mt-2 max-h-32 rounded-sm border border-line"
-                            />
-                          )}
-                          {m.media?.path && !waFotos[m.id] && (
-                            <span className="block text-xs text-[#3B5166] mt-1">
-                              <Paperclip size={11} className="inline mr-1" />
-                              {m.media.name || "Adjunto"}
+                          ))}
+
+                          {g.medias.length > 0 && (
+                            <span className="flex flex-wrap gap-2 mt-2">
+                              {g.medias.map((media, i) =>
+                                waFotos[media.mensajeId] ? (
+                                  <img
+                                    key={i}
+                                    src={waFotos[media.mensajeId]}
+                                    alt="Foto del parte"
+                                    className="max-h-28 rounded-sm border border-line"
+                                  />
+                                ) : (
+                                  <span key={i} className="text-xs text-[#3B5166]">
+                                    <Paperclip size={11} className="inline mr-1" />
+                                    {media.name || "Adjunto"}
+                                  </span>
+                                )
+                              )}
                             </span>
                           )}
                         </span>

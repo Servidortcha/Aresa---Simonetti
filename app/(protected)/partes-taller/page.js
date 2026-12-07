@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../../lib/supabaseClient";
 import { useAuth } from "../../../lib/AuthContext";
@@ -19,6 +19,7 @@ import {
   FileText,
 } from "lucide-react";
 import { DocPrint, DocGrid, DocTabla, DocFila, DocNota, DocFirmas } from "../../../components/DocPrint";
+import { agruparMensajes } from "../../../lib/agruparWhatsapp";
 
 const inputCls =
   "w-full px-3 py-2 bg-white border border-line rounded-sm text-sm text-ink focus:outline-none focus:ring-2 focus:ring-green focus:border-transparent";
@@ -251,29 +252,57 @@ export default function PartesTallerPage() {
     setPersonal((prev) => prev.map((p, i) => (i === idx ? { ...p, [campo]: valor } : p)));
   }
 
-  async function borrarMensaje(m) {
-    const texto = (m.transcripcion || m.texto || "").slice(0, 80);
+  const [retranscribiendo, setRetranscribiendo] = useState(null);
+
+  // Se borra el reporte completo: todos los mensajes del grupo y sus adjuntos.
+  async function borrarGrupo(grupo) {
+    const texto = grupo.textos.join(" | ").slice(0, 80);
     const confirma = window.confirm(
-      `¿Eliminar el mensaje de ${m.nombre || m.telefono}?\n\n${texto}\n\nSe borra también el adjunto si tiene. No se puede deshacer.`
+      `¿Eliminar ${grupo.mensajes.length > 1 ? `estos ${grupo.mensajes.length} mensajes` : "este mensaje"} de ${grupo.nombre || grupo.telefono}?\n\n${texto}\n\nSe borran también los adjuntos. No se puede deshacer.`
     );
     if (!confirma) return;
 
     setError(null);
     try {
-      if (m.media?.path) {
-        const { error: errStorage } = await supabase.storage
-          .from("whatsapp-media")
-          .remove([m.media.path]);
-        if (errStorage) console.error("No se pudo borrar el adjunto:", errStorage.message);
+      const paths = grupo.medias.map((m) => m.path).filter(Boolean);
+      if (paths.length) {
+        const { error: errStorage } = await supabase.storage.from("whatsapp-media").remove(paths);
+        if (errStorage) console.error("No se pudieron borrar adjuntos:", errStorage.message);
       }
 
-      const { error: err } = await supabase.from("whatsapp_mensajes").delete().eq("id", m.id);
+      const { error: err } = await supabase.from("whatsapp_mensajes").delete().in("id", grupo.ids);
       if (err) throw err;
 
-      setMensajes((prev) => prev.filter((x) => x.id !== m.id));
-      aviso("Mensaje eliminado");
+      setMensajes((prev) => prev.filter((x) => !grupo.ids.includes(x.id)));
+      aviso("Reporte eliminado");
     } catch (err) {
-      setError("No se pudo eliminar el mensaje: " + err.message);
+      setError("No se pudo eliminar: " + err.message);
+    }
+  }
+
+  async function retranscribir(id) {
+    setRetranscribiendo(id);
+    setError(null);
+    try {
+      const {
+        data: { session: sesion },
+      } = await supabase.auth.getSession();
+      if (!sesion?.access_token) throw new Error("Tu sesión venció. Volvé a iniciar sesión.");
+
+      const res = await fetch("/api/whatsapp/transcribir", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${sesion.access_token}` },
+        body: JSON.stringify({ id }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "No se pudo transcribir el audio.");
+
+      setMensajes((prev) => prev.map((m) => (m.id === id ? { ...m, transcripcion: json.transcripcion } : m)));
+      aviso("Audio transcrito");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setRetranscribiendo(null);
     }
   }
 
@@ -428,6 +457,7 @@ export default function PartesTallerPage() {
 
   const pendientes = mensajes.filter((m) => !m.parte_id);
   const conTexto = pendientes.filter((m) => (m.texto || m.transcripcion || "").trim());
+  const grupos = useMemo(() => agruparMensajes(mensajes), [mensajes]);
 
   return (
     <>
@@ -513,46 +543,71 @@ export default function PartesTallerPage() {
         )}
 
         <p className="text-xs text-[#8A8578] mb-2">
-          {mensajes.length} mensaje(s) del {formatFecha(dia)} · {pendientes.length} sin usar en un parte ·{" "}
-          {conTexto.length} con texto para la IA
+          {grupos.length} reporte(s) del {formatFecha(dia)} ({mensajes.length} mensaje(s)) · {pendientes.length}{" "}
+          sin usar en un parte · {conTexto.length} con texto para la IA
         </p>
 
         {mensajes.length === 0 ? (
           <p className="text-sm text-[#8A8578]">No llegaron mensajes en esa fecha.</p>
         ) : (
           <ul className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
-            {mensajes.map((m) => (
-              <li key={m.id} className="bg-[#F7F4EC] rounded-sm px-3 py-2 text-sm">
+            {grupos.map((g) => (
+              <li key={g.id} className="bg-[#F7F4EC] rounded-sm px-3 py-2 text-sm">
                 <div className="flex items-center justify-between gap-2 text-[11px] text-[#8A8578]">
-                  <span className="font-medium text-[#4A463D]">{m.nombre || m.telefono}</span>
+                  <span className="font-medium text-[#4A463D]">{g.nombre || g.telefono}</span>
                   <span className="flex items-center gap-2 shrink-0">
                     <span>
-                      {horaDe(m.fecha)}
-                      {m.tipo === "audio" ? " · audio" : m.tipo === "imagen" ? " · foto" : ""}
-                      {m.parte_id ? " · ya usado" : ""}
+                      {horaDe(g.fecha)}
+                      {g.mensajes.length > 1 ? ` · ${g.mensajes.length} mensajes juntos` : ""}
+                      {g.cantidadFotos > 0 ? ` · ${g.cantidadFotos} foto(s)` : ""}
+                      {g.usado ? " · ya usado" : ""}
                     </span>
                     {!soloLectura && (
                       <button
-                        onClick={() => borrarMensaje(m)}
+                        onClick={() => borrarGrupo(g)}
                         className="text-[#8A8578] hover:text-red"
-                        title="Eliminar mensaje"
+                        title="Eliminar reporte"
                       >
                         <Trash2 size={13} />
                       </button>
                     )}
                   </span>
                 </div>
-                {(m.transcripcion || m.texto) && (
-                  <p className="text-[#4A463D] mt-0.5 whitespace-pre-wrap">{m.transcripcion || m.texto}</p>
+
+                {g.textos.map((t, i) => (
+                  <p key={i} className="text-[#4A463D] mt-0.5 whitespace-pre-wrap">
+                    {t}
+                  </p>
+                ))}
+
+                {g.audiosSinTranscribir.length > 0 && (
+                  <p className="text-xs text-[#8A8578] mt-1">
+                    Audio sin transcribir.{" "}
+                    {!soloLectura && (
+                      <button
+                        onClick={() => retranscribir(g.audiosSinTranscribir[0].id)}
+                        disabled={retranscribiendo === g.audiosSinTranscribir[0].id}
+                        className="text-[#3B5166] hover:underline disabled:opacity-60"
+                      >
+                        {retranscribiendo === g.audiosSinTranscribir[0].id
+                          ? "Transcribiendo..."
+                          : "Reintentar transcripción"}
+                      </button>
+                    )}
+                  </p>
                 )}
-                {m.media?.path && (
-                  <button
-                    onClick={() => abrirAdjunto(m.media)}
-                    className="flex items-center gap-1 text-xs text-[#3B5166] hover:underline mt-1"
-                  >
-                    <Paperclip size={12} /> {m.media.name || "Ver adjunto"}
-                  </button>
-                )}
+
+                <div className="flex flex-wrap gap-3 mt-1">
+                  {g.medias.map((media, i) => (
+                    <button
+                      key={i}
+                      onClick={() => abrirAdjunto(media)}
+                      className="flex items-center gap-1 text-xs text-[#3B5166] hover:underline"
+                    >
+                      <Paperclip size={12} /> {media.name || "Ver adjunto"}
+                    </button>
+                  ))}
+                </div>
               </li>
             ))}
           </ul>
