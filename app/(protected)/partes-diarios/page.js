@@ -205,6 +205,7 @@ export default function PartesDiariosPage() {
     filas: partesFiltradas,
     total: totalPartes,
     cargando: cargandoPartes,
+    error: errorLista,
     cargandoMas,
     cargarMas,
     hayMas,
@@ -976,6 +977,10 @@ export default function PartesDiariosPage() {
             </div>
           )}
         </div>
+      )}
+
+      {errorLista && (
+        <p className="text-sm text-red mb-3">No se pudieron cargar los partes: {errorLista}</p>
       )}
 
       <div className="space-y-3">
