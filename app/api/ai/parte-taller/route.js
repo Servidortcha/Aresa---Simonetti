@@ -102,7 +102,11 @@ export async function POST(request) {
       );
     }
 
-    const utiles = (mensajes || []).filter((m) => (m.texto || m.transcripcion || "").trim());
+    const utiles = (mensajes || []).filter((m) => {
+      const t = (m.texto || m.transcripcion || "").trim();
+      // Las transcripciones fallidas no aportan contenido al parte.
+      return t && !/ininteligible/i.test(t);
+    });
     if (utiles.length === 0) {
       return NextResponse.json(
         { error: "No hay mensajes de WhatsApp con texto para esa fecha. Podés cargar el parte a mano." },

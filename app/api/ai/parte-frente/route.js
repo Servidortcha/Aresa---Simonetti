@@ -121,7 +121,10 @@ export async function POST(request) {
     }
 
     const lineas = utiles
-      .filter((m) => (m.texto || m.transcripcion || "").trim())
+      .filter((m) => {
+        const t = (m.texto || m.transcripcion || "").trim();
+        return t && !/ininteligible/i.test(t);
+      })
       .map((m) => {
         const hora = new Date(m.fecha).toLocaleTimeString("es-AR", {
           hour: "2-digit",
