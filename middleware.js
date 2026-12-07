@@ -54,6 +54,8 @@ export async function middleware(request) {
   const isLoginRoute = pathname === "/login" || pathname.startsWith("/login/");
   const isRegistroRoute = pathname === "/registro" || pathname.startsWith("/registro/");
   const isSinAccesoRoute = pathname === "/sin-acceso" || pathname.startsWith("/sin-acceso/");
+  // La política de privacidad tiene que ser pública: la revisa Meta sin sesión.
+  const isPrivacidadRoute = pathname === "/privacidad" || pathname.startsWith("/privacidad/");
 
   let user = null;
   let degraded = false;
@@ -103,6 +105,10 @@ export async function middleware(request) {
     if (authenticated) {
       return NextResponse.redirect(new URL(home, request.url));
     }
+    return response;
+  }
+
+  if (isPrivacidadRoute) {
     return response;
   }
 
