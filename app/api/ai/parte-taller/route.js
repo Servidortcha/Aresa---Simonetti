@@ -125,6 +125,10 @@ export async function POST(request) {
     const { datos, modelo } = await llamarGemini({
       prompt: `${PROMPT}\n\nFECHA DEL PARTE: ${fecha}\n\nMENSAJES:\n${lineas.join("\n")}`,
       mensajeVacio: "La IA no pudo armar el parte. Podés cargarlo a mano.",
+      // Intentos cortos: si un modelo está lento, se prueba con otro
+      // en vez de agotar el tiempo de la función en el primero.
+      timeoutMs: 50000,
+      intentoMs: 15000,
     });
 
     const adjuntos = utiles
