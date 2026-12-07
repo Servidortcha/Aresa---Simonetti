@@ -72,7 +72,35 @@ function mediaDelMensaje(m) {
 export async function POST(request) {
   const crudo = await request.text();
   const firma = request.headers.get("x-hub-signature-256") || "";
+
+  let admin = null;
+  let errorAdmin = null;
+  try {
+    admin = supabaseAdmin();
+  } catch (err) {
+    errorAdmin = err.message;
+  }
+
+  // Bitácora propia en Supabase: permite diagnosticar la recepción
+  // de mensajes sin depender de los logs de Vercel.
+  async function bitacora(tipo, resumen, detalle) {
+    if (!admin) return;
+    try {
+      await admin.from("whatsapp_eventos").insert({
+        tipo,
+        resumen: String(resumen || "").slice(0, 300),
+        detalle: detalle || null,
+      });
+    } catch (err) {
+      console.error("No se pudo escribir la bitácora:", err.message);
+    }
+  }
+
   if (!verificarFirma(crudo, firma)) {
+    await bitacora("firma_invalida", "Se rechazó un POST por firma inválida", {
+      bytes: crudo.length,
+      conFirma: Boolean(firma),
+    });
     return NextResponse.json({ error: "Firma inválida." }, { status: 401 });
   }
 
@@ -94,15 +122,21 @@ export async function POST(request) {
     }
   }
 
+  await bitacora("recibido", `POST con ${entrantes.length} mensaje(s)`, {
+    entradas: (cuerpo?.entry || []).length,
+    cambios: cambios.length,
+    estados: cambios.reduce((acc, c) => acc + (c?.value?.statuses || []).length, 0),
+    telefonos: entrantes.map((x) => x.m?.from).filter(Boolean).slice(0, 10),
+    tipos: entrantes.map((x) => x.m?.type).filter(Boolean).slice(0, 10),
+    muestra: crudo.slice(0, 1200),
+  });
+
   // También llegan "statuses" (entregado, leído): no son mensajes.
   if (entrantes.length === 0) return NextResponse.json({ ok: true });
 
-  let admin;
-  try {
-    admin = supabaseAdmin();
-  } catch (err) {
-    console.error("WhatsApp webhook:", err.message);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  if (errorAdmin) {
+    console.error("WhatsApp webhook:", errorAdmin);
+    return NextResponse.json({ error: errorAdmin }, { status: 500 });
   }
 
   let guardados = 0;
@@ -180,8 +214,14 @@ export async function POST(request) {
       }
     } catch (err) {
       console.error("Error procesando mensaje de WhatsApp:", err.message);
+      await bitacora("error", err.message, { telefono, tipo, wamid: m?.id || null });
     }
   }
+
+  await bitacora("guardado", `${guardados} de ${entrantes.length} mensaje(s) guardados`, {
+    recibidos: entrantes.length,
+    guardados,
+  });
 
   return NextResponse.json({ ok: true, recibidos: entrantes.length, guardados });
 }
