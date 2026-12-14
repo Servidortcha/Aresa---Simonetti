@@ -9,6 +9,7 @@ import { DocPrint, DocGrid, DocTabla, DocFila, DocNota } from "../../../componen
 import { useBorrador } from "../../../lib/useBorrador";
 import { useListaInfinita } from "../../../lib/useListaInfinita";
 import { agruparMensajes } from "../../../lib/agruparWhatsapp";
+import CarruselFotos from "../../../components/CarruselFotos";
 
 const inputCls = "w-full px-3 py-2 bg-white border border-line rounded-sm text-sm text-ink focus:outline-none focus:ring-2 focus:ring-green focus:border-transparent";
 const textareaCls = inputCls + " resize-y min-h-[90px]";
@@ -63,6 +64,7 @@ export default function PartesDiariosPage() {
   const [filtroFrente, setFiltroFrente] = useState("todos");
   const [imprimirParte, setImprimirParte] = useState(null);
   const [imprimirConImagenes, setImprimirConImagenes] = useState(true);
+  const [carrusel, setCarrusel] = useState(null);
   const [accesos, setAccesos] = useState([]);
   const [accesoEmail, setAccesoEmail] = useState("");
   const [accesoFrente, setAccesoFrente] = useState("");
@@ -1073,19 +1075,30 @@ export default function PartesDiariosPage() {
 
               {p.archivos && p.archivos.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2 mb-2">
-                  {p.archivos.map((a, i) =>
-                    a.type?.startsWith("image/") ? (
-                      <a key={i} href={a.url} target="_blank" rel="noopener noreferrer" title={a.name} className="block">
+                  {p.archivos.map((a, i) => {
+                    if (!a.type?.startsWith("image/")) {
+                      return (
+                        <a key={i} href={a.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-xs text-[#3B5166] hover:underline">
+                          <FileText size={14} /> {a.name}
+                        </a>
+                      );
+                    }
+                    // Las fotos del parte se abren en el carrusel.
+                    const fotos = p.archivos.filter((f) => f.type?.startsWith("image/"));
+                    return (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => setCarrusel({ fotos, indice: fotos.indexOf(a) })}
+                        title={a.name}
+                        className="block"
+                      >
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={a.url} alt={a.name} loading="lazy" className="h-20 w-20 object-cover rounded-sm border border-line bg-[#F7F4EC]" onError={(e) => { const t = e.currentTarget; t.style.display = 'none'; const f = t.nextElementSibling; if (f) f.style.display = 'flex'; }} />
+                        <img src={a.url} alt={a.name} loading="lazy" className="h-20 w-20 object-cover rounded-sm border border-line bg-[#F7F4EC] hover:opacity-85" onError={(e) => { const t = e.currentTarget; t.style.display = 'none'; const f = t.nextElementSibling; if (f) f.style.display = 'flex'; }} />
                         <span style={{display: 'none'}} className="h-20 w-20 items-center justify-center rounded-sm border border-line bg-[#F7F4EC] text-[10px] text-[#8A8578] text-center p-1 leading-tight">{a.name}</span>
-                      </a>
-                    ) : (
-                      <a key={i} href={a.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-xs text-[#3B5166] hover:underline">
-                        <FileText size={14} /> {a.name}
-                      </a>
-                    )
-                  )}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
 
@@ -1520,12 +1533,30 @@ export default function PartesDiariosPage() {
                             <span className="flex flex-wrap gap-2 mt-2">
                               {g.medias.map((media, i) =>
                                 waFotos[media.mensajeId] ? (
-                                  <img
+                                  <button
                                     key={i}
-                                    src={waFotos[media.mensajeId]}
-                                    alt="Foto del parte"
-                                    className="max-h-28 rounded-sm border border-line"
-                                  />
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      const fotosGrupo = g.medias
+                                        .filter((m) => waFotos[m.mensajeId])
+                                        .map((m) => ({ url: waFotos[m.mensajeId], name: m.name }));
+                                      setCarrusel({
+                                        fotos: fotosGrupo,
+                                        indice: fotosGrupo.findIndex((f) => f.url === waFotos[media.mensajeId]),
+                                      });
+                                    }}
+                                    className="block"
+                                    title="Ver foto"
+                                  >
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                      src={waFotos[media.mensajeId]}
+                                      alt="Foto del parte"
+                                      className="max-h-28 rounded-sm border border-line hover:opacity-85"
+                                    />
+                                  </button>
                                 ) : (
                                   <span key={i} className="text-xs text-[#3B5166]">
                                     <Paperclip size={11} className="inline mr-1" />
@@ -1616,6 +1647,14 @@ export default function PartesDiariosPage() {
             </div>
           )}
         </DocPrint>
+      )}
+
+      {carrusel && (
+        <CarruselFotos
+          fotos={carrusel.fotos}
+          inicio={carrusel.indice}
+          onCerrar={() => setCarrusel(null)}
+        />
       )}
     </>
   );
