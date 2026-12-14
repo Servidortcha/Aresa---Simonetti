@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { supabaseAdmin, diaArgentina } from "../../../../lib/supabaseAdmin";
 import { verificarFirma, bajarMedia, enviarTexto } from "../../../../lib/whatsapp/meta";
 import { transcribirAudio } from "../../../../lib/whatsapp/transcribir";
+import { responderAsistente } from "../../../../lib/whatsapp/asistente";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -193,6 +194,18 @@ export async function POST(request) {
         .upsert(registro, { onConflict: "wamid", ignoreDuplicates: true });
       if (error) throw error;
       guardados += 1;
+
+      // Asistente: si es una consulta (remito, partes, horas), se
+      // contesta por WhatsApp en el momento. Los partes diarios
+      // comunes no disparan respuesta.
+      if (tipo === "texto" && registro.texto) {
+        try {
+          await responderAsistente({ telefono, texto: registro.texto, admin });
+        } catch (err) {
+          console.error("Asistente de WhatsApp:", err.message);
+          await bitacora("error", "Asistente: " + err.message, { telefono });
+        }
+      }
 
       if (process.env.WHATSAPP_RESPONDER === "true") {
         try {
