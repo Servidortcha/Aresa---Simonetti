@@ -33,17 +33,45 @@ export default function MovimientosPage() {
   const [desde, setDesde] = useState("");
   const [hasta, setHasta] = useState("");
 
+  // IDs de insumos que coinciden con la búsqueda (se buscan antes de armar
+  // la consulta, así construirConsulta puede ser síncrona).
+  const [idsInsumos, setIdsInsumos] = useState([]);
+
   useEffect(() => {
     const t = setTimeout(() => setQueryDebounced(query), 400);
     return () => clearTimeout(t);
   }, [query]);
 
   useEffect(() => {
+    const texto = queryDebounced.trim();
+    if (!texto) {
+      setIdsInsumos((prev) => (prev.length ? [] : prev));
+      return;
+    }
+    let cancelado = false;
+    supabase
+      .from("insumos")
+      .select("id")
+      .ilike("nombre", `%${texto}%`)
+      .limit(300)
+      .then(({ data }) => {
+        if (cancelado) return;
+        const ids = (data || []).map((i) => i.id);
+        setIdsInsumos((prev) => (prev.join(",") === ids.join(",") ? prev : ids));
+      });
+    return () => {
+      cancelado = true;
+    };
+  }, [queryDebounced]);
+
+  useEffect(() => {
     if (rol && rol !== "admin" && rol !== "subadmin") router.replace("/ingreso-egreso");
   }, [rol, router]);
 
   // Filtros y paginación en el servidor: viajan de a 50 movimientos.
-  async function construirConsulta() {
+  // OJO: tiene que ser síncrona y devolver la query. Si es async, el hook
+  // recibe una promesa ya resuelta y la lista queda colgada en "Cargando...".
+  function construirConsulta() {
     const columnas =
       "id, tipo, cantidad, nota, fecha, producto_texto, usuario_email, stock_resultante, insumos!inner(nombre, unidad, deposito)";
 
@@ -57,9 +85,8 @@ export default function MovimientosPage() {
     const texto = queryDebounced.trim();
     if (texto) {
       const like = `%${texto}%`;
-      const { data: insumos } = await supabase.from("insumos").select("id").ilike("nombre", like).limit(300);
       const condiciones = [`nota.ilike.${like}`, `producto_texto.ilike.${like}`, `usuario_email.ilike.${like}`];
-      if (insumos?.length) condiciones.push(`insumo_id.in.(${insumos.map((i) => i.id).join(",")})`);
+      if (idsInsumos.length) condiciones.push(`insumo_id.in.(${idsInsumos.join(",")})`);
       q = q.or(condiciones.join(","));
     }
 
@@ -69,7 +96,7 @@ export default function MovimientosPage() {
   const { filas, total, cargando, cargandoMas, error, cargarMas, hayMas, recargar } = useListaInfinita({
     construirConsulta,
     porPagina: 50,
-    dependencias: [queryDebounced, tipoFilter, depositoFilter, desde, hasta],
+    dependencias: [queryDebounced, tipoFilter, depositoFilter, desde, hasta, idsInsumos.join(",")],
   });
 
   useEffect(() => {
@@ -96,11 +123,9 @@ export default function MovimientosPage() {
 
   async function exportarExcel() {
     const XLSX = await import("xlsx");
-    // Exporta todo el filtro, no solo lo cargado en pantalla.
-    // construirConsulta es async: primero resolvemos la promesa y después
-    // ejecutamos la query (las queries de supabase son thenables).
-    const consulta = await construirConsulta();
-    const { data: todos, error: errExport } = await consulta;
+    // Exporta todo el filtro, no solo lo cargado en pantalla. Las queries de
+    // supabase son thenables: el await las ejecuta y devuelve el resultado.
+    const { data: todos, error: errExport } = await construirConsulta();
     if (errExport) return;
     const filasExport = (todos || []).map((m) => ({
       Fecha: new Date(m.fecha).toLocaleString("es-MX"),
