@@ -108,8 +108,8 @@ export default function Nav({ userEmail, rol }) {
 
   return (
     <>
-      {/* Barra superior delgada, siempre visible */}
-      <div className="bg-ink text-paper px-4 py-2 flex items-center justify-between gap-3">
+      {/* Barra superior delgada, siempre visible (sticky) */}
+      <div className="sticky top-0 z-30 bg-ink text-paper px-4 py-2 flex items-center justify-between gap-3 shadow-[0_2px_10px_rgba(0,0,0,0.22)]">
         <div className="flex items-center gap-3">
           <button onClick={() => setOpen(true)} className="text-[#B8B2A2] hover:text-paper transition-colors" aria-label="Abrir menú">
             <Menu size={18} />
