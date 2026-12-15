@@ -97,7 +97,10 @@ export default function MovimientosPage() {
   async function exportarExcel() {
     const XLSX = await import("xlsx");
     // Exporta todo el filtro, no solo lo cargado en pantalla.
-    const { data: todos, error: errExport } = await construirConsulta();
+    // construirConsulta es async: primero resolvemos la promesa y después
+    // ejecutamos la query (las queries de supabase son thenables).
+    const consulta = await construirConsulta();
+    const { data: todos, error: errExport } = await consulta;
     if (errExport) return;
     const filasExport = (todos || []).map((m) => ({
       Fecha: new Date(m.fecha).toLocaleString("es-MX"),
