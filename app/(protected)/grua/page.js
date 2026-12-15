@@ -128,8 +128,8 @@ export default function GruaPage() {
       {error && <p className="text-sm text-red mb-4">Error: {error}</p>}
       {confirmacion && <p className="text-sm text-green mb-4">{confirmacion}</p>}
 
-      <div className="flex flex-col gap-6">
-        <form onSubmit={submit} className="bg-white border border-line rounded-sm p-4 sm:p-6 w-full max-w-2xl">
+      <div className="flex flex-col xl:flex-row gap-6 items-start">
+        <form onSubmit={submit} className="bg-white border border-line rounded-sm p-4 sm:p-6 w-full max-w-2xl xl:max-w-none xl:w-[520px] xl:shrink-0">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
             <Field label="Cliente">
               <input className={inputCls} value={form.cliente} onChange={(e) => setForm({ ...form, cliente: e.target.value })} placeholder="Ej. Simonetti Montajes" />
@@ -143,7 +143,7 @@ export default function GruaPage() {
             <input className={inputCls} value={form.descripcion} onChange={(e) => setForm({ ...form, descripcion: e.target.value })} placeholder="Ej. Izaje de estructura metálica" />
           </Field>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 xl:grid-cols-2 gap-3">
             <Field label="Tipo / capacidad de grúa">
               <input className={inputCls} value={form.tipo_grua} onChange={(e) => setForm({ ...form, tipo_grua: e.target.value })} placeholder="Ej. Grúa 25 ton" />
             </Field>
@@ -173,7 +173,7 @@ export default function GruaPage() {
           </button>
         </form>
 
-        <div className="w-full">
+        <div className="w-full xl:flex-1 xl:min-w-0">
           <h2 className="font-display text-xl font-semibold text-ink mb-3">Historial de trabajos con grúa</h2>
           <div className="bg-white border border-line rounded-sm overflow-x-auto w-full">
             <table className="w-full text-sm min-w-[900px]">

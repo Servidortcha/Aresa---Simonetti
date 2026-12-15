@@ -242,7 +242,7 @@ export default function IngresoEgresoPage() {
 
       <div className="flex flex-col lg:flex-row gap-6 items-start">
         {/* Formulario de captura */}
-        <div className="w-full max-w-2xl">
+        <div className="w-full max-w-2xl lg:max-w-none lg:flex-[3]">
           <div className="bg-white border border-line rounded-sm p-4 sm:p-6">
             <div className="flex items-center justify-between mb-4">
               <h2 className="font-display text-lg font-semibold">{editandoKey ? "Editar producto de la lista" : "Cargar producto"}</h2>
@@ -434,7 +434,7 @@ export default function IngresoEgresoPage() {
         </div>
 
         {/* Historial lateral */}
-        <div className="bg-white border border-line rounded-sm p-4 w-full lg:w-72 flex-shrink-0">
+        <div className="bg-white border border-line rounded-sm p-4 w-full lg:flex-[2]">
           <div className="flex items-center gap-1.5 mb-3 text-sm font-medium text-[#4A463D]">
             <History size={14} color="#F4791E" /> Últimos movimientos
           </div>

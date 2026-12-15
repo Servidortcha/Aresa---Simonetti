@@ -246,8 +246,8 @@ export default function RemitosPage() {
       {error && <p className="text-sm text-red mb-4">Error: {error}</p>}
       {confirmacion && <p className="text-sm text-green mb-4">{confirmacion}</p>}
 
-      <div className="flex flex-col gap-6">
-        <form onSubmit={submit} className="bg-white border border-line rounded-sm p-4 sm:p-6 w-full max-w-2xl">
+      <div className="flex flex-col xl:flex-row gap-6 items-start">
+        <form onSubmit={submit} className="bg-white border border-line rounded-sm p-4 sm:p-6 w-full max-w-2xl xl:max-w-none xl:w-[520px] xl:shrink-0">
           {editandoId && (
             <div className="flex items-center justify-between bg-[#F2EEE3] border border-line rounded-sm px-3 py-2 mb-4 text-xs text-[#6B6558]">
               Editando remito existente
@@ -311,7 +311,7 @@ export default function RemitosPage() {
           </button>
         </form>
 
-        <div className="w-full">
+        <div className="w-full xl:flex-1 xl:min-w-0">
           <h2 className="font-display text-xl font-semibold text-ink mb-3">Historial de remitos</h2>
 
           {/* Móvil: tarjetas */}

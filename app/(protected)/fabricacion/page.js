@@ -1013,8 +1013,8 @@ export default function FabricacionPage() {
       )}
       {error && <p className="text-sm text-red mb-4">Error: {error}</p>}
 
-      <div className="flex flex-col gap-6">
-        <form onSubmit={abrir} className="bg-white border border-line rounded-sm p-4 sm:p-6 w-full max-w-2xl">
+      <div className="flex flex-col xl:flex-row gap-6 items-start">
+        <form onSubmit={abrir} className="bg-white border border-line rounded-sm p-4 sm:p-6 w-full max-w-2xl xl:max-w-none xl:w-[520px] xl:shrink-0">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
             <Field label="Nombre de la fabricación / obra">
               <input className={inputCls} value={formAbrir.nombre} onChange={(e) => setFormAbrir({ ...formAbrir, nombre: e.target.value })} placeholder="Ej. Estructura tanque Bunge" />
@@ -1031,6 +1031,7 @@ export default function FabricacionPage() {
           </button>
         </form>
 
+        <div className="w-full xl:flex-1 xl:min-w-0 space-y-6">
         <div>
           <h2 className="font-display text-xl font-semibold text-ink mb-3">Abiertas ({abiertas.length})</h2>
           {loading && <p className="text-center text-sm text-[#8A8578] py-8">Cargando...</p>}
@@ -1052,6 +1053,7 @@ export default function FabricacionPage() {
             </div>
           </div>
         )}
+        </div>
       </div>
 
       {editar && (
