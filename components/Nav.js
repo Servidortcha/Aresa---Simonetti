@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { LogOut, Menu, X, ChevronDown } from "lucide-react";
 import { supabase } from "../lib/supabaseClient";
 import AvisoOffline from "./AvisoOffline";
+import { useSinConexion } from "../lib/offline/useSinConexion";
 
 const GROUPS = [
   {
@@ -87,6 +88,7 @@ export default function Nav({ userEmail, rol }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [gruposCerrados, setGruposCerrados] = useState(() => new Set());
+  const sinConexion = useSinConexion();
 
   const visibleGroups = GROUPS.map((g) => ({
     ...g,
@@ -120,6 +122,15 @@ export default function Nav({ userEmail, rol }) {
               <AresaMark />
               <span style={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 600 }} className="text-[13px] tracking-wide">Aresa</span>
             </div>
+            {sinConexion && (
+              <span
+                className="inline-flex items-center gap-1 bg-[#F4791E] text-white text-[9.5px] font-bold uppercase tracking-wider px-1.5 py-[3px] rounded-sm animate-pulse shrink-0"
+                title="Sin conexión: lo que guardes queda en este dispositivo y se sube solo cuando vuelva la red"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-white" aria-hidden="true" />
+                Sin conexión
+              </span>
+            )}
           </div>
           <button onClick={handleLogout} className="text-[#6A6F76] hover:text-paper transition-colors" title="Cerrar sesión">
             <LogOut size={16} />
