@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { LogOut, Menu, X, ChevronDown } from "lucide-react";
 import { supabase } from "../lib/supabaseClient";
+import AvisoOffline from "./AvisoOffline";
 
 const GROUPS = [
   {
@@ -108,20 +109,23 @@ export default function Nav({ userEmail, rol }) {
 
   return (
     <>
-      {/* Barra superior delgada, siempre visible (sticky) */}
-      <div className="sticky top-0 z-30 bg-ink text-paper px-4 py-2 flex items-center justify-between gap-3 shadow-[0_2px_10px_rgba(0,0,0,0.22)]">
-        <div className="flex items-center gap-3">
-          <button onClick={() => setOpen(true)} className="text-[#B8B2A2] hover:text-paper transition-colors" aria-label="Abrir menú">
-            <Menu size={18} />
-          </button>
-          <div className="flex items-center gap-1.5">
-            <AresaMark />
-            <span style={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 600 }} className="text-[13px] tracking-wide">Aresa</span>
+      {/* Barra superior delgada, siempre visible (sticky), con el aviso de conexión debajo */}
+      <div className="sticky top-0 z-30 shadow-[0_2px_10px_rgba(0,0,0,0.22)]">
+        <div className="bg-ink text-paper px-4 py-2 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <button onClick={() => setOpen(true)} className="text-[#B8B2A2] hover:text-paper transition-colors" aria-label="Abrir menú">
+              <Menu size={18} />
+            </button>
+            <div className="flex items-center gap-1.5">
+              <AresaMark />
+              <span style={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 600 }} className="text-[13px] tracking-wide">Aresa</span>
+            </div>
           </div>
+          <button onClick={handleLogout} className="text-[#6A6F76] hover:text-paper transition-colors" title="Cerrar sesión">
+            <LogOut size={16} />
+          </button>
         </div>
-        <button onClick={handleLogout} className="text-[#6A6F76] hover:text-paper transition-colors" title="Cerrar sesión">
-          <LogOut size={16} />
-        </button>
+        <AvisoOffline />
       </div>
 
       {/* Fondo oscuro detrás del menú, solo cuando está abierto */}

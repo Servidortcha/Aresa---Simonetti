@@ -9,6 +9,8 @@ import { DocPrint, DocGrid, DocTabla, DocFila, DocNota } from "../../../componen
 import { useBorrador } from "../../../lib/useBorrador";
 import { useListaInfinita } from "../../../lib/useListaInfinita";
 import { agruparMensajes } from "../../../lib/agruparWhatsapp";
+import { guardarCache, leerCache } from "../../../lib/offline/cacheLocal";
+import { encolar, escucharSincronizada } from "../../../lib/offline/cola";
 import CarruselFotos from "../../../components/CarruselFotos";
 
 const inputCls = "w-full px-3 py-2 bg-white border border-line rounded-sm text-sm text-ink focus:outline-none focus:ring-2 focus:ring-green focus:border-transparent";
@@ -172,15 +174,26 @@ export default function PartesDiariosPage() {
       supabase.from("frentes_trabajo").select("id, nombre, encargado_user_id").order("nombre"),
       supabase.from("frente_personas").select("frente_id, nombre"),
     ]);
-    if (ef) setError("Error al cargar frentes: " + ef.message);
-    else setFrentes(f || []);
-    if (efp) setError("Error al cargar personas: " + efp.message);
-    else {
+    if (ef || !f) {
+      // Sin red: usamos la última copia guardada en el dispositivo.
+      const guardados = leerCache("frentes");
+      if (guardados) setFrentes(guardados);
+      else setError("Error al cargar frentes: " + (ef?.message || "sin datos"));
+    } else {
+      guardarCache("frentes", f);
+      setFrentes(f || []);
+    }
+    if (efp || !fp) {
+      const guardadas = leerCache("personas:frentes");
+      if (guardadas) setPersonasPorFrente(guardadas);
+      else if (efp) setError("Error al cargar personas: " + efp.message);
+    } else {
       const map = {};
       (fp || []).forEach((x) => {
         if (!map[x.frente_id]) map[x.frente_id] = [];
         map[x.frente_id].push(x.nombre);
       });
+      guardarCache("personas:frentes", map);
       setPersonasPorFrente(map);
     }
     setLoading(false);
@@ -218,6 +231,15 @@ export default function PartesDiariosPage() {
     porPagina: 12,
     dependencias: [filtroFrente, frentesVisibles],
   });
+
+  // Cuando la cola sube partes guardados sin conexión, refrescamos la lista.
+  const recargarRef = useRef(recargar);
+  recargarRef.current = recargar;
+  useEffect(() => {
+    const alSubir = () => recargarRef.current();
+    window.addEventListener("cola:sincronizada", alSubir);
+    return () => window.removeEventListener("cola:sincronizada", alSubir);
+  }, []);
 
   const nombreFrente = useMemo(() => {
     const map = {};
@@ -580,6 +602,11 @@ export default function PartesDiariosPage() {
       return;
     }
 
+    if (editing && !navigator.onLine) {
+      setError("Sin conexión: no se puede editar un parte. Esperá a que vuelva la red.");
+      return;
+    }
+
     setEnviando(true);
     setProgreso(archivosSeleccionados.length > 0 ? `Preparando ${archivosSeleccionados.length} archivo(s)...` : "");
 
@@ -589,7 +616,10 @@ export default function PartesDiariosPage() {
       setProgreso("");
       return;
     }
+
+    // Primero comprimimos todo: sirve igual para subir y para la cola.
     const archivosSubidos = [...archivosActuales];
+    const comprimidos = [];
     try {
       for (let idx = 0; idx < archivosSeleccionados.length; idx++) {
         let file = archivosSeleccionados[idx];
@@ -600,18 +630,7 @@ export default function PartesDiariosPage() {
         if (file.size > 15 * 1024 * 1024) {
           throw new Error(`${file.name} supera 15 MB incluso comprimida. Achicala o subí menos archivos.`);
         }
-        setProgreso(`Subiendo ${idx + 1}/${archivosSeleccionados.length}: ${file.name}`);
-        const nombreSeguro = file.name
-          .normalize("NFD")
-          .replace(/[\u0300-\u036f]/g, "")
-          .replace(/[^a-zA-Z0-9._-]/g, "_");
-        const path = `${frenteId}/${Date.now()}-${idx}-${nombreSeguro}`;
-        const { error: uploadError } = await supabase.storage.from("partes-diarios").upload(path, file, { cacheControl: "3600", upsert: false });
-        if (uploadError) {
-          throw new Error(`Error al subir ${file.name}: ${uploadError.message}`);
-        }
-        const { data: pub } = supabase.storage.from("partes-diarios").getPublicUrl(path);
-        archivosSubidos.push({ name: file.name, url: pub.publicUrl, type: file.type || "" });
+        comprimidos.push(file);
       }
     } catch (err) {
       setError(err.message || String(err));
@@ -619,7 +638,6 @@ export default function PartesDiariosPage() {
       setProgreso("");
       return;
     }
-    setProgreso("Guardando parte...");
 
     const payload = {
       frente_id: frenteId,
@@ -639,6 +657,68 @@ export default function PartesDiariosPage() {
       payload.numero_parte_bunge = null;
       payload.horas_por_persona = null;
     }
+
+    // Sin conexión: guardamos el parte con sus fotos en el dispositivo.
+    // Se sube solo cuando vuelva la red (ver lib/offline/cola.js).
+    if (!navigator.onLine) {
+      setProgreso("Sin conexión: guardando en el dispositivo...");
+      try {
+        await encolar({
+          tipo: "parte",
+          usuario: session?.user?.email || null,
+          datos: { ...payload, usuario_email: session?.user?.email || null },
+          archivos: comprimidos.map((file, idx) => ({
+            name: file.name,
+            type: file.type || "",
+            blob: file,
+            path: `${frenteId}/${Date.now()}-${idx}-${file.name
+              .normalize("NFD")
+              .replace(/[\u0300-\u036f]/g, "")
+              .replace(/[^a-zA-Z0-9._-]/g, "_")}`,
+          })),
+        });
+      } catch (err) {
+        setError("No se pudo guardar sin conexión: " + (err?.message || err));
+        setEnviando(false);
+        setProgreso("");
+        return;
+      }
+      detenerGrabacion(true);
+      limpiarAudio();
+      limpiarBorrador();
+      setShowForm(false);
+      setConfirmacion("Sin conexión: parte guardado en este dispositivo. Se subirá solo cuando vuelva la red.");
+      setTimeout(() => setConfirmacion(null), 6000);
+      setEnviando(false);
+      setProgreso("");
+      return;
+    }
+
+    // Con conexión: subimos las fotos y guardamos el parte.
+    try {
+      for (let idx = 0; idx < comprimidos.length; idx++) {
+        const file = comprimidos[idx];
+        setProgreso(`Subiendo ${idx + 1}/${comprimidos.length}: ${file.name}`);
+        const nombreSeguro = file.name
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .replace(/[^a-zA-Z0-9._-]/g, "_");
+        const path = `${frenteId}/${Date.now()}-${idx}-${nombreSeguro}`;
+        const { error: uploadError } = await supabase.storage.from("partes-diarios").upload(path, file, { cacheControl: "3600", upsert: false });
+        if (uploadError) {
+          throw new Error(`Error al subir ${file.name}: ${uploadError.message}`);
+        }
+        const { data: pub } = supabase.storage.from("partes-diarios").getPublicUrl(path);
+        archivosSubidos.push({ name: file.name, url: pub.publicUrl, type: file.type || "" });
+      }
+    } catch (err) {
+      setError(err.message || String(err));
+      setEnviando(false);
+      setProgreso("");
+      return;
+    }
+    payload.archivos = archivosSubidos.length ? archivosSubidos : null;
+    setProgreso("Guardando parte...");
 
     let error;
     if (editing) {
@@ -664,6 +744,10 @@ export default function PartesDiariosPage() {
   }
 
   async function borrar(parte) {
+    if (!navigator.onLine) {
+      setError("Sin conexión: no se puede eliminar un parte. Esperá a que vuelva la red.");
+      return;
+    }
     const { error } = await supabase.from("partes_diarios").delete().eq("id", parte.id);
     if (error) {
       setError(error.message);

@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../../../lib/supabaseClient";
 import { useAuth } from "../../../lib/AuthContext";
+import { guardarCache, leerCache } from "../../../lib/offline/cacheLocal";
+import { encolar } from "../../../lib/offline/cola";
 import { ArrowRightLeft, ArrowDownCircle, ArrowUpCircle, CheckCircle2, History, Plus, Trash2, ListChecks, Check, X } from "lucide-react";
 
 const inputCls = "w-full px-3 py-2 bg-white border border-line rounded-sm text-sm text-ink focus:outline-none focus:ring-2 focus:ring-green focus:border-transparent";
@@ -62,6 +64,20 @@ export default function IngresoEgresoPage() {
 
   const insumosVisibles = esAdmin ? insumos.filter((i) => i.deposito === depositoSel) : insumos;
 
+  // Trae los insumos; sin red usa la última copia guardada en el dispositivo.
+  async function traerInsumos() {
+    const { data, error } = await supabase.from("insumos").select("*").order("nombre");
+    if (error || !data) return leerCache("insumos") || [];
+    guardarCache("insumos", data);
+    return data;
+  }
+
+  async function cargarInsumos() {
+    const i = await traerInsumos();
+    const visibles = rol === "admin" || rol === "subadmin" ? i : i.filter((x) => x.deposito === "Principal");
+    setInsumos(visibles.filter((x) => x.activo !== false));
+  }
+
   async function cargarHistorial() {
     setHistorialLoading(true);
     let query = supabase
@@ -71,8 +87,14 @@ export default function IngresoEgresoPage() {
       .limit(8);
     if (!esAdmin) query = query.eq("insumos.deposito", "Principal");
     if (soloEgreso) query = query.eq("tipo", "salida");
-    const { data } = await query;
-    setHistorial(data || []);
+    const { data, error } = await query;
+    if (error || !data) {
+      // Sin red: mostramos el último historial guardado en el dispositivo.
+      setHistorial(leerCache("historial:movimientos") || []);
+    } else {
+      guardarCache("historial:movimientos", data);
+      setHistorial(data);
+    }
     setHistorialLoading(false);
   }
 
@@ -95,30 +117,34 @@ export default function IngresoEgresoPage() {
   }, []);
 
   useEffect(() => {
-    async function load() {
-      const { data: i } = await supabase.from("insumos").select("*").order("nombre");
-      const visibles = rol === "admin" || rol === "subadmin" ? (i || []) : (i || []).filter((x) => x.deposito === "Principal");
-      setInsumos(visibles.filter((x) => x.activo !== false));
-    }
-    load();
+    cargarInsumos();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
-    async function load() {
-      const { data: i } = await supabase.from("insumos").select("*").order("nombre");
-      const visibles = rol === "admin" || rol === "subadmin" ? (i || []) : (i || []).filter((x) => x.deposito === "Principal");
-      setInsumos(visibles.filter((x) => x.activo !== false));
-    }
     const canal = supabase
       .channel("ingreso-insumos")
       .on("postgres_changes", { event: "*", schema: "public", table: "insumos" }, () => {
-        load();
+        cargarInsumos();
       })
       .subscribe();
     return () => {
       supabase.removeChannel(canal);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rol]);
+
+  // Cuando la cola sube los movimientos guardados sin conexión, refrescamos
+  // el historial y los stocks de la pantalla.
+  useEffect(() => {
+    const alSubir = () => {
+      cargarHistorial();
+      cargarInsumos();
+    };
+    window.addEventListener("cola:sincronizada", alSubir);
+    return () => window.removeEventListener("cola:sincronizada", alSubir);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [esAdmin, soloEgreso, rol]);
 
   function insumoDe(itemRef) {
     return insumos.find((i) => i.id === Number(itemRef.insumoId));
@@ -187,40 +213,107 @@ export default function IngresoEgresoPage() {
       return;
     }
 
-    setEnviando(true);
-    let okCount = 0;
-    let errorMsg = null;
-
+    // Armamos los datos de cada movimiento primero: sirve tanto para
+    // enviarlos ahora como para guardarlos en la cola si no hay red.
+    const movimientos = [];
     for (const l of lista) {
       const insumo = insumoDe(l);
       if (!insumo) continue;
       const fabricacionSel = l.fabricacionId ? fabricacionesAbiertas.find((f) => String(f.id) === String(l.fabricacionId)) : null;
-      const { data, error: err } = await supabase.rpc("registrar_movimiento_insumo", {
-        p_insumo_id: insumo.id,
-        p_tipo: l.tipo,
-        p_cantidad: Number(l.cantidad),
-        p_producto_texto: l.tipo === "salida" ? (fabricacionSel ? fabricacionSel.nombre : l.producto || null) : null,
-        p_nota: l.nota || null,
-        p_usuario_email: session?.user?.email || null,
-        p_fabricacion_id: l.tipo === "salida" && fabricacionSel ? fabricacionSel.id : null,
+      movimientos.push({
+        insumo,
+        args: {
+          p_insumo_id: insumo.id,
+          p_tipo: l.tipo,
+          p_cantidad: Number(l.cantidad),
+          p_producto_texto: l.tipo === "salida" ? (fabricacionSel ? fabricacionSel.nombre : l.producto || null) : null,
+          p_nota: l.nota || null,
+          p_usuario_email: session?.user?.email || null,
+          p_fabricacion_id: l.tipo === "salida" && fabricacionSel ? fabricacionSel.id : null,
+        },
       });
+    }
+    if (!movimientos.length) {
+      setError("No hay nada cargado en la lista para confirmar.");
+      return;
+    }
+
+    setEnviando(true);
+
+    function reiniciar() {
+      setLista([]);
+      setEditandoKey(null);
+      setItem(itemVacio());
+      setItem((prev) => ({ ...prev, tipo: soloEgreso ? "salida" : prev.tipo }));
+    }
+
+    // Sin conexión: guardamos todo en el dispositivo. Se sube solo después.
+    if (!navigator.onLine) {
+      let guardados = 0;
+      for (const m of movimientos) {
+        try {
+          await encolar({ tipo: "movimiento", usuario: session?.user?.email || null, datos: m.args });
+          guardados++;
+        } catch {
+          // Sin espacio: seguimos con el resto.
+        }
+      }
+      setEnviando(false);
+      if (!guardados) {
+        setError("No se pudo guardar sin conexión: el navegador no deja guardar datos en este dispositivo.");
+        return;
+      }
+      setConfirmacion(
+        `Sin conexión: ${guardados} movimiento${guardados !== 1 ? "s" : ""} guardado${guardados !== 1 ? "s" : ""} en este dispositivo. Se subirán solos cuando vuelva la red.`
+      );
+      setTimeout(() => setConfirmacion(null), 6000);
+      reiniciar();
+      return;
+    }
+
+    let okCount = 0;
+    let errorMsg = null;
+    const fallidos = [];
+
+    for (const m of movimientos) {
+      const { data, error: err } = await supabase.rpc("registrar_movimiento_insumo", m.args);
       const resultado = data?.[0];
       if (err || !resultado?.ok) {
-        errorMsg = errorMsg || (err?.message || resultado?.mensaje || `No se pudo registrar ${insumo.nombre}.`);
+        errorMsg = errorMsg || (err?.message || resultado?.mensaje || `No se pudo registrar ${m.insumo.nombre}.`);
+        fallidos.push(m);
       } else {
         okCount++;
-        setInsumos((prev) => prev.map((i) => (i.id === insumo.id ? { ...i, stock: resultado.nuevo_stock } : i)));
+        setInsumos((prev) => prev.map((i) => (i.id === m.insumo.id ? { ...i, stock: resultado.nuevo_stock } : i)));
       }
+    }
+
+    // Si se cortó la red a mitad de camino, lo que no entró queda en la cola
+    // y se sube solo (no se pierde lo que el usuario cargó).
+    if (fallidos.length && !navigator.onLine) {
+      for (const m of fallidos) {
+        try {
+          await encolar({ tipo: "movimiento", usuario: session?.user?.email || null, datos: m.args });
+        } catch {
+          // Sin espacio: no se puede hacer nada más acá.
+        }
+      }
+      setConfirmacion(
+        okCount > 0
+          ? `${okCount} confirmado${okCount !== 1 ? "s" : ""}. ${fallidos.length} sin conexión: se subirán solos.`
+          : `Sin conexión: ${fallidos.length} movimiento${fallidos.length !== 1 ? "s" : ""} guardado${fallidos.length !== 1 ? "s" : ""} en este dispositivo. Se subirán solos cuando vuelva la red.`
+      );
+      setTimeout(() => setConfirmacion(null), 6000);
+      setEnviando(false);
+      reiniciar();
+      cargarHistorial();
+      return;
     }
 
     setEnviando(false);
     if (okCount > 0) {
       setConfirmacion(`${okCount} movimiento${okCount !== 1 ? "s" : ""} confirmado${okCount !== 1 ? "s" : ""}`);
       setTimeout(() => setConfirmacion(null), 3500);
-      setLista([]);
-      setEditandoKey(null);
-      setItem(itemVacio());
-      setItem((prev) => ({ ...prev, tipo: soloEgreso ? "salida" : prev.tipo }));
+      reiniciar();
       cargarHistorial();
     }
     if (errorMsg) setError(errorMsg);
