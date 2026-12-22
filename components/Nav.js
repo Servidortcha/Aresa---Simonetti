@@ -20,6 +20,7 @@ const GROUPS = [
       { href: "/stock", label: "Stock", roles: ["admin", "taller_stock", "subadmin"] },
       { href: "/movimientos", label: "Movimientos", roles: ["admin", "subadmin"] },
       { href: "/stock-panol", label: "Stock Pañol", roles: ["admin", "subadmin"] },
+      { href: "/conteo-stock", label: "Conteo de stock", roles: ["admin", "taller_stock", "subadmin"] },
     ],
   },
   {
@@ -47,6 +48,7 @@ const GROUPS = [
       { href: "/remitos", label: "Remitos", roles: ["admin", "subadmin", "compras"] },
       { href: "/ordenes-compra", label: "Órdenes de compra", roles: ["admin", "subadmin", "compras"] },
       { href: "/pagos", label: "Facturas y pagos", roles: ["admin", "subadmin", "compras"] },
+      { href: "/cobranzas", label: "Cobranzas y vencimientos", roles: ["admin", "subadmin"] },
     ],
   },
   {
@@ -61,6 +63,7 @@ const GROUPS = [
     items: [
       { href: "/organigrama", label: "Organigrama", roles: ["admin", "subadmin"] },
       { href: "/admin/usuarios", label: "Usuarios", roles: ["admin"] },
+      { href: "/bitacora", label: "Bitácora", roles: ["admin", "subadmin"] },
     ],
   },
   {
