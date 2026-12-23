@@ -10,6 +10,22 @@ import AresaBackdrop from "../../components/AresaBackdrop";
 
 const inputCls = "w-full px-3 py-2 bg-white border border-line rounded-sm text-sm text-ink focus:outline-none focus:ring-2 focus:ring-green focus:border-transparent";
 
+// Todos los usuarios de la empresa quedan con este dominio, así el
+// sistema no depende de que alguien tipee bien el correo completo.
+const DOMINIO = "@simonetti.local";
+
+function usuarioBase(valor) {
+  return String(valor || "")
+    .trim()
+    .toLowerCase()
+    .split("@")[0]
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9._-]/g, "-")
+    .replace(/^[^a-z0-9]+/, "")
+    .slice(0, 40);
+}
+
 export default function RegistroPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
@@ -30,8 +46,13 @@ export default function RegistroPage() {
       setError("Las contraseñas no coinciden.");
       return;
     }
+    const base = usuarioBase(email);
+    if (!base) {
+      setError("Poné un nombre de usuario, por ejemplo: juan.perez");
+      return;
+    }
     setLoading(true);
-    const { data, error } = await supabase.auth.signUp({ email: email.trim(), password });
+    const { data, error } = await supabase.auth.signUp({ email: base + DOMINIO, password });
     setLoading(false);
     if (error) {
       setError(error.message.includes("already registered") ? "Ese correo ya está registrado. Iniciá sesión." : error.message);
@@ -40,7 +61,7 @@ export default function RegistroPage() {
     if (data.session) {
       router.replace("/sin-acceso");
     } else {
-      setOk(true);
+      setOk(base + DOMINIO);
     }
   }
 
@@ -60,13 +81,28 @@ export default function RegistroPage() {
           {error && <p className="text-sm text-red mb-4">{error}</p>}
           {ok && (
             <p className="text-sm text-green mb-4">
-              Cuenta creada. Pedile al administrador que te active el acceso y después iniciá sesión.
+              Cuenta creada como <span className="font-medium">{ok}</span>. Pedile al administrador
+              que te active el acceso y después iniciá sesión.
             </p>
           )}
 
           <label className="block mb-3">
-            <span className="block text-xs uppercase tracking-wide text-[#6B6558] mb-1">Correo</span>
-            <input type="email" className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
+            <span className="block text-xs uppercase tracking-wide text-[#6B6558] mb-1">Usuario</span>
+            <input
+              type="text"
+              autoComplete="username"
+              className={inputCls}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="juan.perez"
+              required
+              autoFocus
+            />
+            <span className="block text-[11px] text-[#8A8578] mt-1">
+              {usuarioBase(email)
+                ? `Queda como ${usuarioBase(email)}${DOMINIO}`
+                : `Solo el nombre de usuario: el dominio ${DOMINIO} se agrega solo.`}
+            </span>
           </label>
 
           <label className="block mb-3">

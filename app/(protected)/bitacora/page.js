@@ -46,11 +46,18 @@ function nombreUsuario(email) {
   return (email || "").replace("@simonetti.local", "") || "—";
 }
 
+// Campos de sistema que no aportan a la lectura.
+const RUIDO = new Set(["id", "created_at", "updated_at"]);
+
+function filtrarEntradas(pares) {
+  return pares.filter(([k]) => !RUIDO.has(k));
+}
+
 function Detalle({ detalle }) {
   if (!detalle) return <p className="text-xs text-[#8A8578]">Sin detalle.</p>;
 
   if (detalle.cambios) {
-    const entradas = Object.entries(detalle.cambios);
+    const entradas = filtrarEntradas(Object.entries(detalle.cambios));
     if (!entradas.length) return <p className="text-xs text-[#8A8578]">Sin cambios.</p>;
     return (
       <ul className="space-y-1">
@@ -68,7 +75,7 @@ function Detalle({ detalle }) {
 
   const fila = detalle.nuevo || detalle.antes;
   if (!fila) return <p className="text-xs text-[#8A8578]">Sin detalle.</p>;
-  const entradas = Object.entries(fila).filter(([, v]) => v !== null && v !== "");
+  const entradas = filtrarEntradas(Object.entries(fila)).filter(([, v]) => v !== null && v !== "");
   return (
     <ul className="space-y-1">
       {entradas.map(([campo, v]) => (
